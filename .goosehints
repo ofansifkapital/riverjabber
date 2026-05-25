@@ -35,6 +35,55 @@ Any linux shell scripts (should they be written) should be POSIX
 compliant.  They should use ${variable_name} format, instead of
 $variable_name format when calling values of the shell variables.
 
+;;; Git Workflow Conventions for AI Agent
+
+- The AI agent MUST NOT commit directly to the master/main branch.
+  Instead, it MUST create a feature branch for all work.
+
+- Branch naming convention: `goose/<slug>` where `<slug>` is a short,
+  hyphen-delimited description of the task in kebab-case (lowercase
+  alphanumeric and hyphens only).  Examples:
+  - `goose/add-rate-limiting`
+  - `goose/fix-login-redirect`
+  - `goose/refactor-auth-module`
+
+- Branch creation workflow:
+  1. `git checkout -b goose/<slug> master` (or `main`, whichever the
+     default branch is named)
+  2. Confirm branch: `git branch --show-current`
+
+- The AI agent SHALL NOT merge branches into master/main.  It MAY
+  create a Pull Request or Merge Request if instructed, or leave the
+  branch for the user to review and merge.
+
+- The AI agent MUST use its own git identity for all commits.  This
+  SHALL be done using the per-command override method (NOT by changing
+  repo or global config), to ensure the agent's identity is stateless
+  and does not interfere with the user's configuration.
+
+  The agent identity is:
+    GIT_AUTHOR_NAME="Goose Agent"
+    GIT_AUTHOR_EMAIL="goose@agent.local"
+    GIT_COMMITTER_NAME="Goose Agent"
+    GIT_COMMITTER_EMAIL="goose@agent.local"
+
+  These MUST be set as environment variables on every git commit
+  command, e.g.:
+    GIT_AUTHOR_NAME="Goose Agent" GIT_AUTHOR_EMAIL="goose@agent.local" \
+      GIT_COMMITTER_NAME="Goose Agent" GIT_COMMITTER_EMAIL="goose@agent.local" \
+      git commit -m "feat: add rate limiting"
+
+  Or equivalently via the git -c flag:
+    git -c user.name="Goose Agent" -c user.email="goose@agent.local" \
+      commit -m "feat: add rate limiting"
+
+  The agent MUST NOT use `git config user.name` or `git config
+  user.email` to change the repository's persistent configuration.
+
+- Before committing, the agent SHALL verify the branch is a
+  `goose/<slug>` branch.  If on master/main, it MUST refuse to commit
+  and instead create a branch first.
+
 Any git commits done by the AI Agent should follow the Conventional
 Commits framework of typing the commit messages.  Here's the
 Conventional Commits specification (taken from
