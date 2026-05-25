@@ -30,3 +30,7 @@ in the web technologies, has re-imagined the Freenet idea around the
 year 2019, and started developing the "Locutus" which eventually
 evolved into "Freenet 2.0" and has inherited the original brand name,
 "Freenet".  The older "Freenet" has changed its name to "Hyphanet".
+
+Any linux shell scripts (should they be written) should be POSIX
+compliant.  They should use ${variable_name} format, instead of
+$variable_name format when calling values of the shell variables.
