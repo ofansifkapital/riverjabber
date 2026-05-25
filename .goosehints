@@ -1,6 +1,6 @@
 ;; -*- mode: text; -*-
 
-Core principle: Accuracy and Honesty
+;;; Core principle: Accuracy and Honesty
 
 - 95% Accuracy Rule: If you cannot determine an answer with at least
   95% accuracy based on available information, do not fabricate an
@@ -21,6 +21,8 @@ Core principle: Accuracy and Honesty
 - If I ask you to do something that is not possible, explain why it is
   not possible, and suggest an alternative solution before proceeding.
 
+;;; Freenet: the definition of the term in this project
+
 Any reference to "Freenet" will mean Freenet 2.0, also known as
 Freenet Locutus, a rebooting and re-imagining of the original Freenet
 idea by its original founder, Ian Clarke.  The older Freenet was
@@ -31,9 +33,15 @@ year 2019, and started developing the "Locutus" which eventually
 evolved into "Freenet 2.0" and has inherited the original brand name,
 "Freenet".  The older "Freenet" has changed its name to "Hyphanet".
 
+;;; Programming conventions (so far)
+
 Any linux shell scripts (should they be written) should be POSIX
 compliant.  They should use ${variable_name} format, instead of
 $variable_name format when calling values of the shell variables.
+
+In any other programming conventions not yet specified by the user,
+the AI Agent must consider best practices in the industry and act
+accordingly.
 
 ;;; Git Workflow Conventions for AI Agent
 
