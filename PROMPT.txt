@@ -1,0 +1,244 @@
+River ↔ XMPP Gateway
+==================
+
+Project: Build a daemon that bridges River chat rooms (Freenet) to XMPP MUCs on a
+locally-running Prosody server, so that a local XMPP client can read and send
+messages to River rooms.
+
+This file captures all design decisions from our initial architecture discussion.
+
+
+## Environment
+
+- Debian 13 (stable)
+- Prosody XMPP server running on localhost, no federation, port 5222 (clients)
+  and port 5347 (components)
+- Freenet daemon (freenet-core) running on localhost, port 7509
+- The user manages River rooms via `riverctl` CLI tool
+- Our gateway reads rooms.json to discover which rooms to bridge
+
+
+## Terminology
+
+We use "gateway" (NOT "bridge") consistently. In XMPP ecosystem terms, a gateway
+translates identities, presence, and messages between two protocols. A bridge
+is a simpler mirror. We are doing bidirectional translation with identity
+mapping, so "gateway" is more accurate.
+
+
+## Architecture Overview
+
+```
+┌──────────────┐                    ┌──────────────────┐     XMPP Component     ┌──────────┐
+│   Freenet    │                    │                  │◄──────────────────────►│ Prosody  │
+│   Daemon     │  riverctl stream  │   river-xmpp-    │   (port 5347)          │ :5222    │
+│   :7509      │◄──────────────────►│   gateway        │                        │          │
+└──────────────┘  per-room stdout  │   (Python)       │                        └────┬─────┘
+                                    │                  │                             │
+                                    │                  │                        ┌────▼─────┐
+                                    │  riverctl msg    │                        │  XMPP    │
+                                    │  send per out    │                        │  Client  │
+                                    └──────────────────┘                        └──────────┘
+```
+
+The gateway acts as an XMPP component (domain: `river.localhost`) connected to
+Prosody's component port. It spawns `riverctl` subprocesses to interact with
+River — it does NOT talk to the Freenet daemon WebSocket directly.
+
+This keeps the gateway simple: it doesn't need to understand CBOR serialization,
+contract key management, WASM migration, or Freenet protocol details. All of
+that is delegated to `riverctl`.
+
+### Data Flow
+
+INBOUND (River → XMPP):
+  1. On startup, read rooms.json to discover rooms
+  2. For each room, spawn: riverctl message stream --subscribe --format json <room_id>
+  3. Parse JSONL lines from subprocess stdout
+  4. Map author (MemberId + nickname) to JID: {sanitized-nickname}.{MEMBERID}@river.localhost
+  5. Translate to XMPP MUC groupchat message stanzas
+  6. The XMPP MUC room JID is derived from the River room name
+
+OUTBOUND (XMPP → River):
+  1. Receive XMPP MUC groupchat message from a local user
+  2. Determine which River room this maps to
+  3. Spawn: riverctl message send <room_id> <message_text>
+  4. The gateway's own River identity signs the message
+
+
+## XMPP Library: Slixmpp
+
+We chose `slixmpp` (python3-slixmpp) over `slidge` and `aioxmpp`:
+
+- Slixmpp is in Debian 13 apt repos
+- It is asyncio-native (no threads), which matches our event-loop model
+- It has built-in Component protocol support (XEP-0114)
+- Slidge would add unnecessary complexity: session management, SQLAlchemy
+  persistence, multi-user orchestration — all designed for puppeteering
+  accounts on external services. Our gateway has one local user and no
+  login/session concept.
+
+We may revisit slidge later if we want richer XMPP feature support
+(reactions, replies, retractions) without implementing them ourselves.
+
+
+## River Dependency: riverctl Subprocess
+
+We depend on `riverctl` as a subprocess for all River interaction:
+
+- INBOUND  → riverctl message stream --subscribe --format json <room_id>
+- OUTBOUND → riverctl message send <room_id> <message>
+
+Rationale:
+- riverctl already handles all River complexity: contract key management,
+  WASM migration, message signing, encryption, subscription lifecycle
+- Keeping the gateway in Python avoids reimplementing River client logic
+- riverctl was explicitly designed for automation and CLI use
+- The `--format json` flag provides machine-parseable output
+
+
+## Room Discovery
+
+We poll `~/.local/share/River/rooms.json` (or `$RIVER_CONFIG_DIR/rooms.json`)
+periodically.
+
+- On startup: read rooms.json, spawn stream subprocesses for all rooms found
+- During runtime: re-read rooms.json every N seconds (e.g. 30s)
+  - If a new room appears (user ran `riverctl invite accept`), spawn a new
+    stream subprocess and create the corresponding XMPP MUC
+  - If a room disappears (user left), tear down the stream and MUC
+
+Future improvement: use inotify to detect changes instantly instead of polling.
+
+Note: The Freenet daemon maintains contract subscriptions internally, but
+rooms.json is the canonical source of truth for "what rooms am I in."
+Our gateway does not manage room subscriptions — it just reacts to what
+rooms.json tells it.
+
+
+## Identity Mapping: River User → XMPP JID
+
+Each River user is represented in XMPP as:
+
+    {sanitized-nickname}.{MEMBERID}@river.localhost
+
+Where:
+  - `sanitized-nickname`: the user's preferred_nickname from River member_info,
+    lowercased and with characters invalid for XMPP nodeprep replaced/stripped
+  - `MEMBERID`: the user's 8-character base32 MemberId (e.g., "CHKUFUD"),
+    providing unique disambiguation so two users named "Alice" don't collide
+  - `river.localhost`: the XMPP component domain
+
+Example: "Alice" with MemberId "CHKUFUD" → `alice.CHKUFUD@river.localhost`
+
+JID sanitization rules:
+  - Lowercase
+  - Replace spaces with hyphens
+  - Strip/replace characters not in XMPP nodeprep allowed set
+  - If sanitized nickname is empty, use "user" as fallback
+
+The MemberId suffix guarantees uniqueness — two users can share a nickname
+and still have distinct JIDs.
+
+### Presence
+
+River has no concept of online/offline presence. Following an IRC-like model:
+- A user appears "present" in the XMPP MUC if they have recently sent a
+  message (within a configurable window, e.g., the last hour)
+- Users with no recent messages appear as unavailable or not in the room
+- This is deduced from message timestamps, not from any River protocol feature
+
+
+## XMPP MUC Rooms
+
+Each River room maps to an XMPP MUC hosted through the gateway component:
+
+- MUC JID: {sanitized-room-name}@conference.river.localhost
+  (or similar — exact MUC addressing TBD during implementation)
+- The gateway component handles MUC creation and management
+- All bridged River users appear as MUC occupants
+- The local user (XMPP client user) joins as themselves
+- Messages from XMPP clients are sent to River via `riverctl message send`
+
+
+## Prosody Configuration
+
+The locally-running Prosody server needs:
+
+1. A component definition for `river.localhost` on port 5347:
+   ```
+   Component "river.localhost"
+       component_secret = "some-shared-secret"
+   ```
+
+2. MUC module enabled for the component domain (or a subdomain like
+   `conference.river.localhost`)
+
+3. No federation — all connections are localhost-only
+
+The gateway connects to Prosody as this component using the shared secret.
+
+
+## Daemon & Systemd Integration
+
+The gateway runs as a background daemon managed by systemd.
+
+Service file location: ~/.config/systemd/user/river-xmpp-gateway.service
+Type: simple (foreground process, systemd manages lifecycle)
+
+Features:
+  - Logs to stdout/stderr → readable via `journalctl --user -u river-xmpp-gateway`
+  - Start: systemctl --user start river-xmpp-gateway
+  - Stop:  systemctl --user stop river-xmpp-gateway
+  - Status: systemctl --user status river-xmpp-gateway
+
+Configuration file: ~/.config/river-xmpp-gateway/config.toml
+  - component_secret: shared secret with Prosody
+  - component_domain: "river.localhost"
+  - prosody_host: "127.0.0.1"
+  - prosody_port: 5347
+  - rooms_poll_interval_secs: 30
+  - presence_window_secs: 3600 (how long after last message a user is "present")
+
+This is a user-level systemd service (not system-level) since it runs
+alongside the user's Freenet daemon and Prosody.
+
+
+## Scope Boundaries
+
+INCLUDED (v1):
+  - Unidirectional River→XMPP message mirroring (text messages only)
+  - Unidirectional XMPP→River message sending (text messages only)
+  - Nickname-based JID mapping with MemberId disambiguation
+  - Automatic room discovery from rooms.json
+  - Systemd service integration
+
+EXCLUDED (v1, possible future):
+  - Message history replay / backfill (only messages from gateway start time)
+  - Reactions, edits, deletes bridging (XMPP→River or River→XMPP)
+  - File/attachment bridging (River doesn't support this anyway)
+  - Encryption/decryption (River handles E2E; gateway works with plaintext)
+  - Federation / multi-server support
+  - Web dashboard or fancy CLI
+  - Direct Message (DM) bridging
+
+FUTURE TODO items:
+  - inotify-based room discovery (instead of polling rooms.json)
+  - Reaction bridging (River reactions ↔ XMPP message reactions via XEP-0444)
+  - Edit/delete bridging
+  - Slidge rewrite for richer XMPP feature support
+  - Handle River private rooms (secrets management for decryption)
+  - Multiple local XMPP users mapped to different River identities
+  - Configurable presence model
+
+
+## Implementation Notes
+
+- Language: Python 3.x (≥3.11, matches Debian 13)
+- XMPP library: slixmpp (from apt: python3-slixmpp)
+- Configuration: TOML (stdlib in Python 3.11+)
+- Logging: Python's `logging` module, output to stdout for journald
+- Process management: asyncio.create_subprocess_exec for riverctl
+- All shell scripts (if any) must be POSIX-compliant, use ${variable} syntax
+- Codebase should be understandable by a novice programmer with basic Python
+  and GNU/Linux knowledge
