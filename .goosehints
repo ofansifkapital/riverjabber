@@ -60,6 +60,16 @@ accordingly.
      default branch is named)
   2. Confirm branch: `git branch --show-current`
 
+- Commits MUST be atomic: each commit represents one logical change.
+  The AI agent SHALL NOT bundle unrelated changes into a single
+  commit.  A good test: if the commit message needs the word "and" to
+  describe what happened, it should probably be split into multiple
+  commits.  The agent SHALL work incrementally — make one logical
+  change, commit it, then proceed to the next.  Example workflow:
+  - `feat: add rate-limiting middleware` (logic unit 1)
+  - `test: add unit tests for rate-limiting` (logic unit 2)
+  - `docs: document rate-limiting config options` (logic unit 3)
+
 - The AI agent SHALL NOT merge branches into master/main.  It MAY
   create a Pull Request or Merge Request if instructed, or leave the
   branch for the user to review and merge.
