@@ -13,7 +13,7 @@ import logging
 import sys
 from pathlib import Path
 
-from .config import Config
+from .config import DEFAULT_CONFIG_FILE, Config
 
 logger = logging.getLogger("river-xmpp-gateway")
 
@@ -49,7 +49,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--config",
         "-c",
         type=Path,
-        default=Config.DEFAULT_CONFIG_FILE,
+        default=DEFAULT_CONFIG_FILE,
         help="Path to config.toml (default: %(default)s)",
     )
     return parser.parse_args(argv)
