@@ -20,8 +20,11 @@ and send messages to River rooms.
 #+begin_src sh
 git clone <repo-url> /path/to/riverjabber
 cd /path/to/riverjabber
-pip install .
+pip install --user .
 #+end_src
+
+This installs to ~~/.local/~ (~slixmpp~ from the Debian package is
+reused; no system files are touched).
 
 * Usage
 
