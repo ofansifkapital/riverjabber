@@ -1,0 +1,19 @@
+# River ↔ XMPP Gateway configuration
+
+# Component connection to Prosody
+component_secret = "change-me-to-a-shared-secret"
+component_domain = "river.localhost"
+prosody_host = "127.0.0.1"
+prosody_port = 5347
+
+# River integration via riverctl CLI
+# Path is resolved from PATH if not absolute; fallback searches include ~/.local/bin
+riverctl_path = "riverctl"
+# Where rooms.json lives (defaults to $XDG_DATA_HOME/river/rooms.json)
+rooms_json_path = "~/.local/share/river/rooms.json"
+
+# Room discovery
+rooms_poll_interval_secs = 30
+
+# Presence: users who sent a message within this window are considered "present"
+presence_window_secs = 3600
