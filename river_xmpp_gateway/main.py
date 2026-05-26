@@ -9,11 +9,14 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import asyncio
 import logging
+import signal
 import sys
 from pathlib import Path
 
 from .config import DEFAULT_CONFIG_FILE, Config
+from .rooms import RoomManager
 
 logger = logging.getLogger("river-xmpp-gateway")
 
@@ -55,6 +58,40 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+async def _run_gateway(config: Config) -> None:
+    """Run the gateway's async event loop.
+
+    Args:
+        config: Parsed configuration.
+    """
+    manager = RoomManager(
+        rooms_json_path=config.resolved_rooms_json_path,
+        riverctl_path=config.riverctl_path,
+    )
+
+    loop = asyncio.get_running_loop()
+    shutdown_event = asyncio.Event()
+
+    def _sig_handler() -> None:
+        logger.info("Received signal, shutting down...")
+        shutdown_event.set()
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, _sig_handler)
+
+    poll_task = asyncio.create_task(manager.run(config.rooms_poll_interval_secs))
+
+    await shutdown_event.wait()
+    poll_task.cancel()
+    try:
+        await poll_task
+    except asyncio.CancelledError:
+        pass
+
+    await manager.shutdown()
+    logger.info("Gateway shut down.")
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the gateway.
 
@@ -77,17 +114,23 @@ def main(argv: list[str] | None = None) -> int:
 
     setup_logging(config.log_level)
 
-    logger.info("river-xmpp-gateway %s starting", sys.modules[__package__].__version__)  # type: ignore[attr-defined]
+    logger.info(
+        "river-xmpp-gateway %s starting",
+        sys.modules[__package__].__version__,  # type: ignore[attr-defined]
+    )
     logger.info("Config loaded from: %s", args.config)
     logger.info("  component_domain:    %s", config.component_domain)
     logger.info("  prosody_host:        %s", config.prosody_host)
     logger.info("  prosody_port:        %d", config.prosody_port)
     logger.info("  rooms_poll_interval: %ds", config.rooms_poll_interval_secs)
     logger.info("  presence_window:     %ds", config.presence_window_secs)
-    logger.info("  river_config_dir:    %s", config.river_config_dir or "(default)")
+    logger.info("  rooms_json_path:     %s", config.resolved_rooms_json_path)
+    logger.info("  riverctl_path:       %s", config.riverctl_path)
 
-    logger.info("Gateway started successfully (skeleton — no XMPP or River connections yet)")
-    logger.info("Shutting down.")
+    try:
+        asyncio.run(_run_gateway(config))
+    except KeyboardInterrupt:
+        pass
 
     return 0
 
