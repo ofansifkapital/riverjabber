@@ -6,7 +6,7 @@ Wants=network.target freenet.service
 
 [Service]
 Type=simple
-ExecStart=/home/user/.local/bin/river-xmpp-gateway --config %h/.config/river-xmpp-gateway/config.toml
+ExecStart=%h/.local/bin/river-xmpp-gateway --config %h/.config/river-xmpp-gateway/config.toml
 Restart=on-failure
 RestartSec=5s
 StandardOutput=journal
@@ -16,8 +16,7 @@ SyslogIdentifier=river-xmpp-gateway
 # Sandboxing (systemd 235+)
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=%h/.config/river-xmpp-gateway
-ReadOnlyPaths=%h/.local/share/river
+ReadOnlyPaths=%h/.config/river-xmpp-gateway %h/.local/share/river
 PrivateTmp=yes
 NoNewPrivileges=yes
 
