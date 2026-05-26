@@ -1,0 +1,108 @@
+#+TITLE: River ↔ XMPP Gateway
+#+DATE: 2026
+
+A daemon that bridges River chat rooms (Freenet) to XMPP MUCs on a
+locally-running Prosody server, so that a local XMPP client can read
+and send messages to River rooms.
+
+* Installation
+
+** Prerequisites
+
+- Python 3.11+ (Debian 13 ships Python 3.13.5)
+- Prosody XMPP server
+- Freenet daemon (~freenet-core~)
+- ~riverctl~ CLI tool (for River interaction)
+- ~slixmpp~ Python library (Debian: ~apt install python3-slixmpp~)
+
+** From source
+
+#+begin_src sh
+git clone <repo-url> /path/to/riverjabber
+cd /path/to/riverjabber
+pip install .
+#+end_src
+
+* Usage
+
+#+begin_src sh
+river-xmpp-gateway --config /path/to/config.toml
+#+end_src
+
+If no ~--config~ is given, the gateway looks for a config file at
+~~/.config/river-xmpp-gateway/config.toml~.
+
+* Configuration
+
+See the included ~config.toml~ for all options.
+
+* Architecture
+
+For the full design document, see [[file:PROMPT.txt][PROMPT.txt]].
+
+* License
+
+GPLv3 (see [[file:LICENSE][LICENSE]] for full text)
+
+* Status & Next Steps
+
+Project scaffold is complete (branch ~goose/scaffold-project~, merged to
+~master~).  The skeleton reads ~config.toml~ and logs startup — no XMPP or
+River connections yet.
+
+** TODO Systemd user service unit
+
+Create ~~/.config/systemd/user/river-xmpp-gateway.service~ so the gateway
+can be managed as a daemon:
+- ~systemctl --user start|stop|status river-xmpp-gateway~
+- Logs viewable via ~journalctl --user -u river-xmpp-gateway~
+- Depends on ~freenet.service~ (user unit)
+
+** TODO Room discovery from rooms.json
+
+Read ~~/.local/share/river/rooms.json~ (canonical path; ~$XDG_DATA_HOME/river/rooms.json~)
+on a poll loop (default: 30s).  On each poll:
+- New room appeared → spawn ~riverctl message stream~ subprocess,
+  create corresponding XMPP MUC
+- Room disappeared → tear down subprocess and MUC
+
+*NOTE*: =PROMPT.txt= originally said ~~/.config/River/rooms.json~ — this
+was corrected during scaffolding.  We verified the real path using a live
+Freenet room join.
+
+** TODO XMPP component via slixmpp
+
+Connect as an XMPP component ([[https://xmpp.org/extensions/xep-0114.html][XEP-0114]]) to Prosody on
+=127.0.0.1:5347= with domain =riverjabber.localhost= and shared secret.
+
+Requires Prosody config (see =PROMPT.txt=):
+#+begin_src
+Component "riverjabber.localhost"
+    component_secret = "some-shared-secret"
+#+end_src
+
+** TODO Inbound bridge: River → XMPP
+
+For each room, spawn ~riverctl message stream --subscribe --format json <room_id>~,
+parse JSONL messages from subprocess stdout, and translate to XMPP MUC
+groupchat stanzas:
+- Map River author to JID: ~sanitized-nickname}.MEMBERID}@riverjabber.localhost~
+- MUC JID: ~sanitized-room-name}@conference.riverjabber.localhost~
+
+** TODO Outbound bridge: XMPP → River
+
+Receive XMPP MUC groupchat messages from local XMPP client, spawn
+~riverctl message send <room_id> <message_text>~.
+
+** TODO Presence (deduced from message timestamps)
+
+River has no presence concept.  Deduce: users with a message in the last
+~presence_window_secs~ (default: 1 hour) appear as available in the MUC.
+
+** Known corrections to PROMPT.txt
+
+| Assumption in PROMPT.txt          | Reality                                   |
+|-----------------------------------+--------------------------------|
+| rooms.json at ~/.config/River/    | Actually at ~/.local/share/river/          |
+| ~$RIVER_CONFIG_DIR~               | Use ~$XDG_DATA_HOME/river/rooms.json~      |
+| component domain =river.localhost=| Renamed to =riverjabber.localhost=          |
