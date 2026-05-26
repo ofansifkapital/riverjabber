@@ -1,5 +1,5 @@
 #+TITLE: River ↔ XMPP Gateway
-#+DATE: 2025
+#+DATE: 2026
 
 A daemon that bridges River chat rooms (Freenet) to XMPP MUCs on a
 locally-running Prosody server, so that a local XMPP client can read
@@ -42,4 +42,4 @@ For the full design document, see [[file:PROMPT.txt][PROMPT.txt]].
 
 * License
 
-MIT
+GPLv3 (see [[file:LICENSE][LICENSE]] for full text)
