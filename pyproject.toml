@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=64", "setuptools-scm>=8"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[project]
+name = "river-xmpp-gateway"
+version = "0.1.0"
+description = "Gateway that bridges River chat rooms (Freenet) to XMPP MUCs on a local Prosody server"
+readme = "PROMPT.txt"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [
+    {name = "RiverJabber Contributors"},
+]
+
+dependencies = [
+    "slixmpp>=1.10.0",
+]
+
+[project.scripts]
+river-xmpp-gateway = "river_xmpp_gateway.main:main"
+
+[tool.setuptools.packages.find]
+include = ["river_xmpp_gateway*"]
