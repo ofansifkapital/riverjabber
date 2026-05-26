@@ -13,7 +13,7 @@ riverctl_path = "riverctl"
 rooms_json_path = "~/.local/share/river/rooms.json"
 
 # Room discovery
-rooms_poll_interval_secs = 30
+rooms_poll_interval_secs = 5
 
 # Presence: users who sent a message within this window are considered "present"
 presence_window_secs = 3600

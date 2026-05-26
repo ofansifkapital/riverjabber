@@ -5,9 +5,10 @@ Reads a TOML configuration file and returns a typed config object.
 
 from __future__ import annotations
 
+import os
 import sys
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -24,10 +25,28 @@ class Config:
     component_secret: str = ""
     prosody_host: str = "127.0.0.1"
     prosody_port: int = 5347
-    rooms_poll_interval_secs: int = 30
+    rooms_poll_interval_secs: int = 5
     presence_window_secs: int = 3600
-    river_config_dir: str | None = None
+    riverctl_path: str = "riverctl"
+    rooms_json_path: str | None = None
     log_level: str = "INFO"
+
+    @property
+    def resolved_rooms_json_path(self) -> Path:
+        """Return the resolved path to rooms.json.
+
+        If rooms_json_path is set explicitly, use that.  Otherwise,
+        resolve from $XDG_DATA_HOME/river/rooms.json, falling back to
+        ~/.local/share/river/rooms.json.
+        """
+        if self.rooms_json_path:
+            return Path(self.rooms_json_path).expanduser()
+
+        xdg_data = os.environ.get("XDG_DATA_HOME")
+        if xdg_data:
+            return Path(xdg_data) / "river" / "rooms.json"
+
+        return Path.home() / ".local" / "share" / "river" / "rooms.json"
 
     @classmethod
     def from_file(cls, path: Path | str) -> Config:
