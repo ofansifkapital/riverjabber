@@ -50,10 +50,18 @@ Project scaffold is complete (branch ~goose/scaffold-project~, merged to
 ~master~).  The skeleton reads ~config.toml~ and logs startup — no XMPP or
 River connections yet.
 
-** TODO Systemd user service unit
+** DONE Systemd user service unit
 
-Create ~~/.config/systemd/user/river-xmpp-gateway.service~ so the gateway
-can be managed as a daemon:
+The gateway includes a systemd user service unit
+(=systemd-unit/river-xmpp-gateway.service=).  To install it:
+
+#+begin_src sh
+cp systemd-unit/river-xmpp-gateway.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now river-xmpp-gateway
+#+end_src
+
+Then manage as a daemon:
 - ~systemctl --user start|stop|status river-xmpp-gateway~
 - Logs viewable via ~journalctl --user -u river-xmpp-gateway~
 - Depends on ~freenet.service~ (user unit)
