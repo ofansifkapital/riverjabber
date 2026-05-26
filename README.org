@@ -1,0 +1,45 @@
+#+TITLE: River ↔ XMPP Gateway
+#+DATE: 2025
+
+A daemon that bridges River chat rooms (Freenet) to XMPP MUCs on a
+locally-running Prosody server, so that a local XMPP client can read
+and send messages to River rooms.
+
+* Installation
+
+** Prerequisites
+
+- Python 3.11+ (Debian 13 ships Python 3.13.5)
+- Prosody XMPP server
+- Freenet daemon (~freenet-core~)
+- ~riverctl~ CLI tool (for River interaction)
+- ~slixmpp~ Python library (Debian: ~apt install python3-slixmpp~)
+
+** From source
+
+#+begin_src sh
+git clone <repo-url> /path/to/riverjabber
+cd /path/to/riverjabber
+pip install .
+#+end_src
+
+* Usage
+
+#+begin_src sh
+river-xmpp-gateway --config /path/to/config.toml
+#+end_src
+
+If no ~--config~ is given, the gateway looks for a config file at
+~~/.config/river-xmpp-gateway/config.toml~.
+
+* Configuration
+
+See the included ~config.toml~ for all options.
+
+* Architecture
+
+For the full design document, see [[file:PROMPT.txt][PROMPT.txt]].
+
+* License
+
+MIT
