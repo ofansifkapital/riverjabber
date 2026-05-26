@@ -115,8 +115,8 @@ River has no presence concept.  Deduce: users with a message in the last
 
 ** Known corrections to PROMPT.txt
 
-| Assumption in PROMPT.txt          | Reality                                   |
-|-----------------------------------+--------------------------------|
-| rooms.json at ~/.config/River/    | Actually at ~/.local/share/river/          |
-| ~$RIVER_CONFIG_DIR~               | Use ~$XDG_DATA_HOME/river/rooms.json~      |
-| component domain =river.localhost=| Renamed to =riverjabber.localhost=          |
+| Assumption in PROMPT.txt           | Reality                               |
+|------------------------------------+---------------------------------------|
+| rooms.json at ~/.config/River/     | Actually at ~/.local/share/river/     |
+| ~$RIVER_CONFIG_DIR~                | Use ~$XDG_DATA_HOME/river/rooms.json~ |
+| component domain =river.localhost= | Renamed to =riverjabber.localhost=    |
