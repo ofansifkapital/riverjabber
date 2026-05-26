@@ -39,6 +39,17 @@ Any linux shell scripts (should they be written) should be POSIX
 compliant.  They should use ${variable_name} format, instead of
 $variable_name format when calling values of the shell variables.
 
+Python package/directory naming convention:
+- Python *package directories* (the ones you import) MUST use
+  underscores to separate words (e.g., `river_xmpp_gateway/`), because
+  Python's import statement cannot parse hyphens in identifiers.
+- Project *distribution* name (in pyproject.toml, the installable
+  wheel/sdist name) SHOULD use hyphens (e.g., `river-xmpp-gateway`),
+  following PEP 503 conventions.  This is the standard Python pattern:
+  `pip install river-xmpp-gateway` → `import river_xmpp_gateway`.
+- All other files and directories MAY use hyphens for readability
+  (e.g., `config.toml`, `systemd-unit/`).
+
 In any other programming conventions not yet specified by the user,
 the AI Agent must consider best practices in the industry and act
 accordingly.
