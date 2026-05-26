@@ -20,7 +20,7 @@ DEFAULT_CONFIG_FILE = DEFAULT_CONFIG_DIR / "config.toml"
 class Config:
     """Gateway configuration, read from a TOML file."""
 
-    component_domain: str = "river.localhost"
+    component_domain: str = "riverjabber.localhost"
     component_secret: str = ""
     prosody_host: str = "127.0.0.1"
     prosody_port: int = 5347

@@ -2,7 +2,7 @@
 
 # Component connection to Prosody
 component_secret = "change-me-to-a-shared-secret"
-component_domain = "river.localhost"
+component_domain = "riverjabber.localhost"
 prosody_host = "127.0.0.1"
 prosody_port = 5347
 
