@@ -49,9 +49,10 @@ GPLv3 (see [[file:LICENSE][LICENSE]] for full text)
 
 * Status & Next Steps
 
-Project scaffold is complete (branch ~goose/scaffold-project~, merged to
-~master~).  The skeleton reads ~config.toml~ and logs startup — no XMPP or
-River connections yet.
+Project scaffold is complete. Room discovery from ~rooms.json~ is
+implemented (branch ~goose/room-discovery~).  The gateway polls for rooms,
+spawns ~riverctl~ subprocesses, and manages their lifecycle — no XMPP
+connection yet.
 
 ** DONE Systemd user service unit
 
@@ -69,13 +70,15 @@ Then manage as a daemon:
 - Logs viewable via ~journalctl --user -u river-xmpp-gateway~
 - Depends on ~freenet.service~ (user unit)
 
-** TODO Room discovery from rooms.json
+** DONE Room discovery from rooms.json
 
-Read ~~/.local/share/river/rooms.json~ (canonical path; ~$XDG_DATA_HOME/river/rooms.json~)
-on a poll loop (default: 30s).  On each poll:
-- New room appeared → spawn ~riverctl message stream~ subprocess,
-  create corresponding XMPP MUC
-- Room disappeared → tear down subprocess and MUC
+Reads ~~/.local/share/river/rooms.json~ (canonical path; ~$XDG_DATA_HOME/river/rooms.json~)
+on a poll loop (default: 5s).  Implemented in ~river_xmpp_gateway/rooms.py~:
+- Polls ~rooms.json~, diffs against running state
+- New room → spawns ~riverctl message stream --subscribe --format json~
+  subprocess
+- Removed room → tears down subprocess
+- Room names extracted from the nested display configuration
 
 *NOTE*: =PROMPT.txt= originally said ~~/.config/River/rooms.json~ — this
 was corrected during scaffolding.  We verified the real path using a live
