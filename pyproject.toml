@@ -6,7 +6,7 @@ build-backend = "setuptools.backends._legacy:_Backend"
 name = "river-xmpp-gateway"
 version = "0.1.0"
 description = "Gateway that bridges River chat rooms (Freenet) to XMPP MUCs on a local Prosody server"
-readme = "PROMPT.txt"
+readme = "README.org"
 requires-python = ">=3.11"
 license = {text = "GPLv3"}
 authors = [
