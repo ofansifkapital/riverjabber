@@ -72,15 +72,14 @@ modules_enabled = {
 	"admin_adhoc"; -- Admin ad-hoc commands
 	"admin_shell"; -- Admin telnet console (disabled by default, see below)
 
-	-- MUC
-	"muc";         -- Multi-User Chat (loaded here, configured per-host)
-	"muc_mam";     -- Message Archive Management for MUCs
-}
+	}
 
--- Modules NOT loaded (we don't need these on a local-only server):
--- "c2s";          -- loaded per-VirtualHost instead
--- "s2s";          -- no federation
--- "http";         -- no HTTP endpoints needed currently
+-- Modules NOT loaded globally (loaded per-host or component instead):
+-- "c2s" — loaded per-VirtualHost in localhost.cfg.lua
+-- "muc" — loaded automatically by Component "conference...localhost" "muc"
+-- "muc_mam" — loaded on MUC component in riverjabber.cfg.lua
+-- "s2s" — no federation
+-- "http" — no HTTP endpoints needed currently
 
 -- Disable admin telnet console by default (security: local-only anyway,
 -- but no need for it unless debugging)
