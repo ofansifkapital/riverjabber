@@ -1,6 +1,5 @@
 [Unit]
 Description=River ↔ XMPP Gateway
-Documentation=https://github.com/freenet/river-xmpp-gateway
 After=network.target freenet.service
 Wants=network.target freenet.service
 
