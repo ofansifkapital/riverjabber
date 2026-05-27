@@ -326,3 +326,130 @@ FUTURE TODO items:
   - All config and data must live under ~/home/user/
   - System services run as user-level systemd units (`systemctl --user`)
   - Package installation is done at the template level
+
+
+## Research Summary: River Codebase & riverctl (2026-05-27)
+
+This section captures technical details learned from reading the River
+source code (at /home/user/.local/gits/river/) and the slixmpp library.
+These findings informed the implementation decisions for the XMPP component.
+
+### riverctl JSONL Output Format
+
+When running `riverctl message stream --subscribe --format json <room_id>`,
+each line of stdout is one JSON object with these fields:
+
+    {
+        "type": "message",
+        "message_id": "<i64 hash decimal string>",
+        "room": "<base58-encoded 32-byte room owner verifying key>",
+        "author": "<8-char base32 truncated MemberId, e.g. CHKUFUD>",
+        "nickname": "<preferred_nickname or null>",
+        "content": "<message text>",
+        "timestamp": "<RFC 3339, e.g. 2026-05-27T13:56:00+00:00>",
+        "edited": false,
+        "reactions": {"👍": 3, "❤️": 1}
+    }
+
+Key observations:
+- `author` is produced by `truncated_base32()` in river/common/src/util.rs
+  — it takes the little-endian bytes of a FastHash(i64), base32-encodes
+  them, and truncates to 8 characters.  This is the MEMBERID we use for
+  JID disambiguation.
+- `nickname` is the user's `preferred_nickname` from member_info (or null
+  if unknown).  This is what we sanitize into the JID nodeprep part.
+- `room` is the base58-encoded Ed25519 verifying key of the room owner.
+  This is the same format used as keys in rooms.json.
+- Action messages (edits, deletes, reactions) are already filtered out
+  by riverctl via `is_action()` before output.  The gateway only sees
+  displayable text messages.
+- Only `"type": "message"` is emitted — no join/leave/presence events.
+  Our presence model (deduced from message timestamps) remains correct.
+
+### How riverctl subscribe-and-stream Works
+
+From river/cli/src/api.rs `subscribe_and_stream()`:
+
+1. Fetches current room state and deduplicates existing messages
+   (marks all non-action messages as seen by `{author}:{time}` key)
+2. Subscribes to the Freenet contract via `ContractRequest::Subscribe`
+3. Loops on `web_api.recv()`, processing `UpdateNotification` deltas
+4. For each delta, parses `ChatRoomStateV1Delta` (CBOR), extracts new
+   messages that haven't been seen before
+5. Filters out action messages and deleted messages
+6. Outputs each new message as JSONL to stdout
+
+The `--subscribe` flag uses Freenet's subscription mechanism (push
+notifications) rather than polling — this is more efficient and lower
+latency.  The gateway spawns one riverctl subprocess per room, and each
+subprocess independently maintains its subscription.
+
+### MemberId Format (confirmed)
+
+From river/common/src/util.rs `truncated_base32()`:
+- Base32-encodes the little-endian bytes of a FastHash(i64)
+- Truncates to exactly 8 characters
+- Characters are from RFC 4648 base32 alphabet (A-Z, 2-7)
+- Example: "CHKUFUD"
+
+This is case-insensitive in practice but conventionally uppercase.
+
+### slixmpp Component API Research
+
+From reading slixmpp 1.10.0 source (Debian package python3-slixmpp):
+
+**ComponentXMPP constructor:**
+    ComponentXMPP(jid, secret, host=None, port=None, ...)
+    - jid: component domain, e.g. "riverjabber.localhost"
+    - secret: shared secret matching Prosody's component_secret
+    - host/port: where Prosody is listening (127.0.0.1:15347)
+    - Automatically handles XEP-0114 handshake (stream header,
+      SHA1-based authentication)
+
+**Connection lifecycle:**
+    - `connect()` returns an asyncio Future (non-blocking)
+    - After handshake, fires `session_bind` then `session_start` events
+    - `XMLStream.loop` property calls `asyncio.get_running_loop()`,
+      so slixmpp reuses our existing event loop from `asyncio.run()`
+    - No threads needed — fully asyncio-native
+
+**MUC via XEP-0045 plugin:**
+    - `self.register_plugin('xep_0045')` is sufficient
+    - `join_muc(room_jid, nick, pfrom=component_jid)` — pfrom REQUIRED
+      for components, specifies on whose behalf we join
+    - MUC room creation is implicit: sending presence to
+      `room_name@conference.riverjabber.localhost` creates the room
+      because Prosody has `restrict_room_creation = false`
+    - `groupchat_message` event fires when a message is received in
+      any MUC the component has joined
+
+**Sending messages:**
+    - `send_message(mto=muc_jid, mbody=text, mtype='groupchat',
+                    mfrom=user_jid)` — send a groupchat message to a MUC
+    - For outbound (XMPP→River): the `groupchat_message` event carries
+      a Message stanza with `.from` (sender JID), `.to` (MUC room JID),
+      and `.body` (text)
+
+### MUC Occupancy Model for Components
+
+When the gateway joins a MUC on behalf of a River user:
+    1. Send presence to room@conference.riverjabber.localhost/nick
+       with pfrom set to the user's bridged JID
+    2. Prosody adds that JID as a MUC occupant
+    3. The local XMPP client sees the River user in the room
+
+When a River user "goes absent" (presence window expired):
+    1. Send unavailable presence to the MUC
+    2. Prosody removes the occupant
+
+The gateway itself does not need to visibly join the MUC — it just
+injects presences and messages on behalf of River users.
+
+### Outbound Message Identification
+
+When the local XMPP user sends a message to a MUC room, Prosody
+delivers it to the gateway component as a `groupchat_message` event.
+The `msg['from']` JID will be `user@localhost/riverjabber` (the local
+user's full JID in the MUC).  We identify this as a local outbound
+message by checking if the JID's bare part matches the local user JID
+(`user@localhost`).
