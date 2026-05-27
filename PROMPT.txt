@@ -10,9 +10,15 @@ This file captures all design decisions from our initial architecture discussion
 
 ## Environment
 
-- Debian 13 (stable)
-- Prosody XMPP server running on localhost, no federation, port 5222 (clients)
-  and port 5347 (components)
+- Debian 13 (stable), running as a QubesOS TemplateBased AppVM
+- Because AppVM's only persistent storage is ~/home/user/, all Prosody
+  configuration and data lives under ~/.config/prosody/ and
+  ~/.local/share/prosody/ respectively
+- Prosody is installed at the template level (apt install prosody), but
+  runs as a user-level systemd service managed via `systemctl --user`
+- Prosody XMPP server running on localhost, no federation, no TLS
+  - port 15222 (clients, c2s) — Gajim connects here
+  - port 15347 (components, XEP-0114) — the gateway connects here
 - Freenet daemon (freenet-core) running on localhost, port 7509
 - The user manages River rooms via `riverctl` CLI tool
 - Our gateway reads rooms.json to discover which rooms to bridge
@@ -31,7 +37,7 @@ mapping, so "gateway" is more accurate.
 ```
 ┌──────────────┐                    ┌──────────────────┐     XMPP Component     ┌──────────┐
 │   Freenet    │                    │                  │◄──────────────────────►│ Prosody  │
-│   Daemon     │  riverctl stream  │   river-xmpp-    │   (port 5347)          │ :5222    │
+│   Daemon     │  riverctl stream  │   river-xmpp-    │   (port 15347)         │ :15222   │
 │   :7509      │◄──────────────────►│   gateway        │                        │          │
 └──────────────┘  per-room stdout  │   (Python)       │                        └────┬─────┘
                                     │                  │                             │
@@ -161,22 +167,96 @@ Each River room maps to an XMPP MUC hosted through the gateway component:
 - Messages from XMPP clients are sent to River via `riverctl message send`
 
 
-## Prosody Configuration
+## Prosody Server Setup (User-Level)
 
-The locally-running Prosody server needs:
+QubesOS AppVM constraint: only `/home/user/` persists across reboots.
+Therefore Prosody runs as a **user-level systemd service**, with all
+config and data stored under the home directory.
 
-1. A component definition for `riverjabber.localhost` on port 5347:
-   ```
-   Component "riverjabber.localhost"
-       component_secret = "some-shared-secret"
-   ```
+### Prosody Installation
 
-2. MUC module enabled for the component domain (or a subdomain like
-   `conference.riverjabber.localhost`)
+Prosody must be installed at the **template** level (apt install), not in
+the AppVM itself. The AppVM inherits the binaries from the template at
+boot time. Required packages:
 
-3. No federation — all connections are localhost-only
+    sudo apt install prosody prosody-modules lua-dbi-sqlite3
 
-The gateway connects to Prosody as this component using the shared secret.
+We use prosody from trixie-backports (13.0.5) for the latest features.
+
+### Directory Layout
+
+    ~/.config/prosody/
+    ├── prosody.cfg.lua          # main config
+    ├── conf.avail/              # modular vhost/component configs
+    │   ├── localhost.cfg.lua    # VirtualHost for the local XMPP client
+    │   └── riverjabber.cfg.lua  # MUC + component for the gateway
+    ├── conf.d/                  # symlinks to enabled configs
+    │   ├── localhost.cfg.lua -> ../conf.avail/localhost.cfg.lua
+    │   └── riverjabber.cfg.lua -> ../conf.avail/riverjabber.cfg.lua
+
+    ~/.local/share/prosody/      # data (accounts, roster, MUC state)
+    ~/.config/systemd/user/
+    └── prosody.service           # user-level systemd unit
+
+### Port Configuration
+
+| Service                  | Port    |
+|-----------------------   |---------|
+| c2s (Gajim → Prosody)   | 15222   |
+| component (gateway)      | 15347   |
+| HTTP (if needed)         | 15280   |
+
+All ports are >1024 so no root privileges are required. The local
+XMPP client (Gajim) connects to `localhost:15222`.
+
+### TLS / Encryption
+
+No TLS for client-to-server connections (`c2s_require_encryption = false`).
+Since all traffic is localhost-only, there is no information security hazard.
+The gateway component also connects without TLS (plain TCP + shared secret).
+
+### Virtual Hosts
+
+- `VirtualHost "localhost"` — for the local user's XMPP account.
+  Uses `authentication = "internal_hashed"`.  User accounts are created
+  with `prosodyctl --config ~/.config/prosody/prosody.cfg.lua adduser`.
+  The local user's JID will be `user@localhost`.
+
+- `Component "conference.riverjabber.localhost" "muc"` — MUC service
+  for bridged River rooms.  `restrict_room_creation = false` so the
+  gateway can create rooms on demand.
+
+- `Component "riverjabber.localhost"` — the gateway's component connection
+  (XEP-0114), authenticated via shared secret.
+
+### Systemd User Unit
+
+Location: `~/.config/systemd/user/prosody.service`
+
+Type: simple (foreground, systemd manages lifecycle)
+
+    ExecStart=/usr/bin/prosody -F --config %h/.config/prosody/prosody.cfg.lua
+    ExecReload=/bin/kill -HUP $MAINPID
+
+The `-F` flag tells Prosody to run in the foreground (same flag used by
+Debian's shipped prosody.service unit). Sending SIGHUP triggers a
+graceful configuration reload.
+
+Commands:
+- `systemctl --user start prosody.service`
+- `systemctl --user stop prosody.service`
+- `systemctl --user status prosody.service`
+- `journalctl --user -u prosody.service`
+
+### Local User Account
+
+Created with:
+
+    prosodyctl --config ~/.config/prosody/prosody.cfg.lua \
+        adduser user@localhost
+
+The hashed password is stored in:
+`~/.local/share/prosody/localhost/accounts/user.dat`
 
 
 ## Daemon & Systemd Integration
@@ -196,7 +276,7 @@ Configuration file: ~/.config/river-xmpp-gateway/config.toml
   - component_secret: shared secret with Prosody
   - component_domain: "riverjabber.localhost"
   - prosody_host: "127.0.0.1"
-  - prosody_port: 5347
+  - prosody_port: 15347
   - rooms_poll_interval_secs: 30
   - presence_window_secs: 3600 (how long after last message a user is "present")
 
@@ -242,3 +322,7 @@ FUTURE TODO items:
 - All shell scripts (if any) must be POSIX-compliant, use ${variable} syntax
 - Codebase should be understandable by a novice programmer with basic Python
   and GNU/Linux knowledge
+- QubesOS AppVM constraints:
+  - All config and data must live under ~/home/user/
+  - System services run as user-level systemd units (`systemctl --user`)
+  - Package installation is done at the template level
