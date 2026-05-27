@@ -26,6 +26,51 @@ pip install --user .
 This installs to ~~/.local/~ (~slixmpp~ from the Debian package is
 reused; no system files are touched).
 
+** Prosody Setup
+
+The project includes Prosody configuration files in the
+=prosody-config/= directory.  These are designed for a user-level
+Prosody instance (no root required, all ports >1024).
+
+Prerequisites (install at template level on QubesOS):
+#+begin_src sh
+sudo apt install prosody prosody-modules lua-dbi-sqlite3
+#+end_src
+
+Install the config files:
+#+begin_src sh
+# Create target directories
+mkdir -p ~/.config/prosody/conf.avail/
+mkdir -p ~/.config/prosody/conf.d/
+mkdir -p ~/.local/share/prosody/
+mkdir -p ~/.config/systemd/user/
+
+# Copy config files
+cp prosody-config/prosody.cfg.lua ~/.config/prosody/
+cp prosody-config/conf.avail/localhost.cfg.lua ~/.config/prosody/conf.avail/
+cp prosody-config/conf.avail/riverjabber.cfg.lua ~/.config/prosody/conf.avail/
+
+# Symlink enabled configs
+ln -sf ../conf.avail/localhost.cfg.lua ~/.config/prosody/conf.d/
+ln -sf ../conf.avail/riverjabber.cfg.lua ~/.config/prosody/conf.d/
+
+# Install systemd user unit
+cp prosody-config/prosody.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+#+end_src
+
+Start Prosody and create the local XMPP user:
+#+begin_src sh
+systemctl --user start prosody.service
+prosodyctl --config ~/.config/prosody/prosody.cfg.lua adduser user@localhost
+#+end_src
+
+Configure your XMPP client (e.g. Gajim) to connect to =localhost= port
+=15222= with the credentials you just created (JID: =user@localhost=).
+
+For the full design rationale behind these config files, see
+[[file:PROMPT.txt][PROMPT.txt]] (Prosody Server Setup section).
+
 * Usage
 
 #+begin_src sh
@@ -84,15 +129,22 @@ on a poll loop (default: 5s).  Implemented in ~river_xmpp_gateway/rooms.py~:
 was corrected during scaffolding.  We verified the real path using a live
 Freenet room join.
 
+** DONE Prosody config files
+
+Created =prosody-config/= directory containing all files needed for
+a user-level Prosody server: main config, virtual host configs, MUC
++ component config, and systemd user unit.  See "Prosody Setup"
+under Installation for install instructions.
+
 ** TODO XMPP component via slixmpp
 
 Connect as an XMPP component ([[https://xmpp.org/extensions/xep-0114.html][XEP-0114]]) to Prosody on
-=127.0.0.1:5347= with domain =riverjabber.localhost= and shared secret.
+=127.0.0.1:15347= with domain =riverjabber.localhost= and shared secret.
 
-Requires Prosody config (see =PROMPT.txt=):
+Requires Prosody config (provided in =prosody-config/=):
 #+begin_src
 Component "riverjabber.localhost"
-    component_secret = "some-shared-secret"
+    component_secret = "change-me-to-a-shared-secret"
 #+end_src
 
 ** TODO Inbound bridge: River → XMPP
