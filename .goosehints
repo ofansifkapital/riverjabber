@@ -106,6 +106,25 @@ accordingly.
     git -c user.name="Goose Agent" -c user.email="goose@agent.local" \
       commit -m "feat: add rate limiting"
 
+  CAUTION: The inline env var assignment (VAR=val cmd) only applies
+  to that single command, NOT to subsequent commands in a shell chain.
+  When using && or ; to chain commands, the env vars MUST be repeated
+  on EVERY command that needs them — especially every `git commit`.
+
+  WRONG (env vars only apply to the first command, `git add`):
+    GIT_AUTHOR_NAME="Goose Agent" ... git add foo/ && git commit -m "..."
+
+  RIGHT (env vars repeated on each command that needs them):
+    GIT_AUTHOR_NAME="Goose Agent" ... git add foo/ && \
+    GIT_AUTHOR_NAME="Goose Agent" ... git commit -m "..."
+
+  The `git -c` flag form is immune to this problem because it is
+  passed as an argument to git itself rather than as a shell env var:
+    git -c user.name="Goose Agent" -c user.email="goose@agent.local" \
+      add foo/ && \
+    git -c user.name="Goose Agent" -c user.email="goose@agent.local" \
+      commit -m "..."
+
   The agent MUST NOT use `git config user.name` or `git config
   user.email` to change the repository's persistent configuration.
 
