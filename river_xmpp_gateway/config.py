@@ -24,7 +24,7 @@ class Config:
     component_domain: str = "riverjabber.localhost"
     component_secret: str = ""
     prosody_host: str = "127.0.0.1"
-    prosody_port: int = 5347
+    prosody_port: int = 15347
     rooms_poll_interval_secs: int = 5
     presence_window_secs: int = 3600
     riverctl_path: str = "riverctl"
