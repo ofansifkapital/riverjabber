@@ -15,12 +15,24 @@ admins = { "user@localhost" }
 -- Only listen on localhost (no external network access)
 interfaces = { "127.0.0.1" }
 
+-- High ports (>1024) so root is not required
+c2s_ports = { 15222 }
+component_ports = { 15347 }
+
+-- No TLS: all traffic is localhost-only
+c2s_require_encryption = false
+c2s_direct_tls_ports = {}
+component_require_encryption = false
+
 -- PID file (in user-writable location)
-pidfile = os.getenv("HOME") .. "/.local/share/prosody/prosody.pid"
+pidfile = Lua.os.getenv("HOME") .. "/.local/share/prosody/prosody.pid"
 
 -- Storage
 storage = "internal"
-data_path = os.getenv("HOME") .. "/.local/share/prosody"
+data_path = Lua.os.getenv("HOME") .. "/.local/share/prosody"
+
+-- Certificates (not used: no TLS on localhost)
+certificates = ""
 
 -- Only allow registered users to create accounts
 allow_registration = false

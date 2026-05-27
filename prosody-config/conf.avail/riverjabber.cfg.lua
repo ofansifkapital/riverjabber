@@ -30,9 +30,3 @@ Component "riverjabber.localhost"
 	-- Generate a strong random secret:
 	--   dd if=/dev/urandom bs=32 count=1 2>/dev/null | base64
 	component_secret = "change-me-to-a-shared-secret"
-
-	-- Listen on a high port (>1024) so root is not required
-	component_ports = { 15347 }
-
-	-- No TLS: all traffic is localhost-only
-	component_require_encryption = false
