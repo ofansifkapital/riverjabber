@@ -1,0 +1,26 @@
+[Unit]
+Description=Prosody XMPP Server (user instance)
+Documentation=https://prosody.im/doc
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+
+-- Runs prosody in the foreground (-F), reading our custom config
+ExecStart=/usr/bin/prosody -F --config %h/.config/prosody/prosody.cfg.lua
+
+-- Graceful reload on SIGHUP
+ExecReload=/bin/kill -HUP $MAINPID
+
+-- Restart on failure
+Restart=on-failure
+RestartSec=5s
+
+-- Log to journald
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=prosody
+
+[Install]
+WantedBy=default.target
