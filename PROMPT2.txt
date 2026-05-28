@@ -1,0 +1,459 @@
+River ↔ IRC ↔ XMPP Gateway
+============================
+
+Project: Build a pipeline that bridges River chat rooms (Freenet) to IRC
+channels on a locally-running Ergo IRC server, then bridges those IRC
+channels to XMPP via Biboumi, so that a local XMPP client (Gajim) can read
+and send messages to River rooms.
+
+This file captures the architecture and design decisions for the Ergo/Biboumi
+approach (the "PROMPT2" approach).  It replaces PROMPT.txt as the canonical
+design document going forward.  See PROMPT.txt for our earlier (abandoned)
+attempt at a direct XMPP component gateway using slixmpp.
+
+
+Rationale for This Approach
+----------------
+
+The original PROMPT.txt described a direct XMPP component (river-xmpp-gateway)
+that used slixmpp to speak XEP-0114 and XEP-0045 directly to Prosody.  This
+proved overly complex for what should be a thin bridge:
+
+1. We don't need to understand XMPP stanza routing, MUC room creation,
+   occupant presence, MAM history replay, or the XEP-0045 occupancy model.
+   Yet the direct XMPP approach required intimate knowledge of all of these.
+
+2. The gateway itself had to manage user presence, identity mapping, MUC
+   room joins, and echo suppression -- all logic that XMPP services like
+   Biboumi already handle professionally.
+
+3. The component approach suffered from feedback loops (MUC broadcasts
+   echo back to the component that sent them), requiring elaborate dedup
+   logic that was never fully solved.
+
+4. IRC is a much simpler protocol to bridge to.  The entire river->IRC
+   pipe can be a single ~100-line Python script using nothing but
+   asyncio sockets (no slixmpp, no XEPs, no library dependencies).
+
+5. Ergo + Biboumi are mature, maintained, Debian-packaged projects.
+   By using them, we delegate all XMPP complexity to software that is
+   designed for exactly this kind of bridging.
+
+
+Pipeline Architecture
+-----------------------
+
+::
+
+    +--------------+                    +----------+  IRC   +--------+  XMPP       +--------+
+    |   Freenet    |                    |   IRC    |<------>| Ergo   |<----------->| Biboumi|<---> Gajim
+    |   Daemon     |  riverctl stream  |  Bridge  |  :16667 |(IRCd)  | (XMPP c2s) |(XM->IR)|
+    |   :7509      |<------------------>| (Python) |         |:16666  |  :15222     |        |
+    +--------------+  riverctl send     +----------+         +--------+             +--------+
+                       per room TCP
+
+KEY INSIGHT: In this new architecture, Biboumi is the XMPP server that
+Gajim connects to.  There is no Prosody involved.  Biboumi handles XMPP
+client connections (c2s) directly and translates between XMPP and IRC.
+This eliminates the entire XMPP-component complexity from PROMPT.txt.
+
+Biboumi is a full XMPP server with a built-in IRC gateway.  It:
+  - Listens for XMPP client connections on port 15222 (c2s)
+  - Translates XMPP MUC rooms to IRC channels and back
+  - Handles all XMPP protocol details (presence, join, leave, nicknames)
+  - Does NOT require a separate XMPP server like Prosody
+
+The pipeline is a straight line:
+
+    River -> bridge.py (reads riverctl stdout)
+         -> Ergo (IRC server, localhost:16666)
+         -> Biboumi (XMPP server + IRC gateway, c2s at :15222)
+         -> Gajim (XMPP client)
+
+And in reverse:
+
+    Gajim -> Biboumi -> Ergo -> bridge.py (calls riverctl message send) -> River
+
+
+Data Flow
+----------
+
+INBOUND (River -> IRC -> XMPP):
+
+  1. bridge.py spawns: riverctl message stream --subscribe --format json <room_id>
+     (one subprocess per River room, same as the original approach)
+  2. bridge.py reads JSONL lines from riverctl stdout
+  3. For each message, bridge.py sends to Ergo:
+        PRIVMSG #river-room-name :<author_nick>: <message_text>
+  4. Ergo delivers to channel occupants, including Biboumi
+  5. Biboumi translates IRC PRIVMSG to XMPP groupchat message
+     and sends to connected XMPP clients (Gajim)
+  6. Gajim displays the message
+
+OUTBOUND (XMPP -> IRC -> River):
+
+  1. User sends a groupchat message in Gajim to #channel@biboumi.localhost
+  2. Biboumi receives the XMPP groupchat stanza
+  3. Biboumi translates to IRC PRIVMSG and sends to Ergo
+  4. Ergo delivers to channel occupants, including bridge.py
+  5. bridge.py receives the IRC PRIVMSG from Ergo (skipping its own messages)
+  6. bridge.py identifies the IRC channel -> River room mapping
+  7. bridge.py spawns: riverctl message send <room_id> <message_text>
+
+
+Environment
+------------
+
+- Debian 13 (stable), running as a QubesOS TemplateBased AppVM
+- Because AppVM's only persistent storage is ~/home/user/, all daemon
+  configuration and data lives under ~/.config/ and ~/.local/share/
+- Biboumi (XMPP server + IRC gateway) installed at template level
+  (apt install biboumi)
+- Ergo (ergochat) IRC server installed at template level
+  (apt install ergochat)
+- Freenet daemon (freenet-core) running on localhost, port 7509
+- All ports >1024 to avoid needing root privileges
+- No Prosody needed -- Biboumi serves as the XMPP server directly
+
+
+Port Map
+---------
+
+| Service              | Port    | Notes                              |
+|----------------------|---------|------------------------------------|
+| Ergo IRCd (plain)    | 16666   | Localhost only.  Used by bridge.py |
+| Ergo IRCd (TLS)      | 16667   | Localhost only.  Used by bridge.py |
+| Biboumi (c2s)        | 15222   | Gajim connects here (XMPP c2s)     |
+| Freenet daemon       | 7509    | River's Freenet backend            |
+
+Biboumi listens on 15222 as its XMPP client-to-server port (analogous to
+Prosody's c2s port from the old setup).  Standard XMPP c2s port 5222
+requires root on most systems, so we use 15222 instead.
+
+Ergo listens on 16666 (plain) and 16667 (TLS).  Standard IRC ports 6667
+and 6697 require root; 16666/16667 are the user-level equivalents.
+
+
+Bridge Script (bridge.py)
+--------------------------
+
+The only code we need to write is a modest Python script (roughly
+100-150 lines) that:
+
+- Connects to Ergo as an IRC client via asyncio.open_connection()
+- Registers with Ergo (PASS, NICK, USER commands)
+- Joins one IRC channel per River room
+- Discovers River rooms from ~/.local/share/river/rooms.json
+- Spawns riverctl message stream --subscribe --format json subprocesses
+- Maps River rooms to IRC channels (#river-room-name)
+- Listens on two channels simultaneously:
+  a) IRC messages from Ergo -> spawns riverctl message send
+  b) riverctl stdout JSONL -> sends PRIVMSG to IRC channel
+- Handles graceful shutdown and subprocess cleanup
+
+Design:
+
+- Uses the asyncio event loop (same as original approach)
+- Connects to Ergo via a single TCP connection (plaintext, localhost only)
+- No IRC library needed -- raw IRC protocol via asyncio streams
+- Uses a dedicated IRC bot account registered on Ergo
+- Reads room_id from rooms.json on a poll loop (5s interval)
+- When a new room appears, joins the corresponding IRC channel and
+  spawns a riverctl subprocess
+- When a room disappears, parts the IRC channel and stops the subprocess
+- IRC messages from the bot itself are discarded (no echo: IRC servers
+  by default do not echo a client's own messages back to it)
+- IRC messages with ACTION / CTCP are skipped
+- Nicknames on IRC are the River user's author_member_id (8 chars) or
+  preferred_nickname; collision-free by construction (IRC nick limit is
+  30 chars, well within bounds)
+
+
+River Identity Mapping (River User -> IRC Nick)
+------------------------------------------------
+
+Each River user is represented in IRC as:
+
+    {author_MEMBERID}_{truncated_nickname}
+
+Where:
+  - author_MEMBERID: the 8-character base32 MemberId (e.g. "CHKUFUD"),
+    providing unique disambiguation
+  - truncated_nickname: the first ~20 characters of the sanitized
+    preferred_nickname (lowercased, spaces -> hyphens, stripped of
+    IRC-illegal characters)
+
+Example: "Rogue Worm" with MemberId "CDKAX7NB" -> "CDKAX7NB_rogue-worm"
+
+This is within IRC's 30-character nick limit.  The MemberId prefix
+guarantees uniqueness -- two users with the same nickname won't collide.
+
+IRC nick sanitization rules:
+  - Replace spaces with hyphens
+  - Strip characters not valid in IRC nicks (ASCII letters, digits,
+    - _ \ [ ] ^ { } |)
+  - If sanitized nickname is empty, use just the MemberId
+  - Lowercase is conventional but IRC nicks are case-insensitive
+
+Note: the MemberId alone (8 chars) is always a valid IRC nick that
+fits within the 30-char limit, so this mapping never fails.
+
+
+IRC Channel Naming
+-------------------
+
+Each River room maps to an IRC channel:
+
+    #river-sanitized_room_name
+
+Where sanitized_room_name is lowercased, spaces replaced with hyphens,
+and IRC-illegal characters stripped.
+
+Example: "Freenet" -> "#river-freenet"
+
+This avoids any collision with other IRC channels on the Ergo server.
+The "river-" prefix is a namespace convention.
+
+
+Direct Message / Private Message Handling
+----------------------------------
+
+Not supported in v1.  River DM bridging is excluded from scope (same as
+PROMPT.txt).
+
+
+Ident Protocol
+--------------
+
+Biboumi provides an ident server on port 113 (standard).  Since all
+traffic is localhost-only, this should work without firewall issues.
+Ergo's ident check is enabled by default but can be configured; we
+leave it at defaults since the local-only setup is safe.
+
+
+Ergo Configuration (ircd.yaml)
+--------------------------------
+
+The Ergo config lives at an appropriate user-level path, such as:
+
+    ~/.config/ergo/ircd.yaml
+
+Key settings for our setup:
+
+.. code-block:: yaml
+
+   network:
+       name: LocalRiver
+
+   server:
+       name: local.river
+       listeners:
+           "127.0.0.1:16666":
+           "[::1]:16666":
+           "127.0.0.1:16667":
+               tls:
+                   # Self-signed cert generated by Ergo
+               proxy: false
+       # Disable external connections -- localhost only
+
+   accounts:
+       registration:
+           enabled: true     # Allow the bridge bot to register
+           allow-before-connect: false
+       authentication-enabled: true
+
+   # No operators needed initially; bridge registers its own bot account
+
+   channels:
+       # Channels can be created on-the-fly by the bridge bot
+       registration:
+           enabled: false    # Don't require channel registration
+
+Ergo will auto-generate a self-signed TLS certificate on first run
+if none is provided.  This is sufficient for localhost-only use.
+
+
+Biboumi Configuration (biboumi.cfg)
+-------------------------------------
+
+The Biboumi config lives at:
+
+    ~/.config/biboumi/biboumi.cfg
+
+Key settings:
+
+.. code-block:: ini
+
+   hostname = localhost
+   client_port = 15222
+   admin = user@localhost
+   irc_host = 127.0.0.1
+   irc_port = 16666
+   realname_customization = true
+   realname_from_jid = false
+
+Important: Biboumi's hostname is set to "localhost".  This means Gajim
+connects to Biboumi at localhost:15222 with JID user@localhost (same
+credentials as before, since Biboumi can be configured to use its own
+authentication or delegate to an external service).
+
+In this configuration, Biboumi is a standalone XMPP server -- NOT a
+component connecting to Prosody.  Gajim connects directly to Biboumi
+for both its regular XMPP account and the IRC-bridged MUC rooms.
+
+When a Gajim user wants to join a River room (mapped to an IRC channel),
+they join:
+
+    #river-freenet@localhost
+
+Biboumi receives this as an IRC channel join request, connects to Ergo
+at 127.0.0.1:16666, and joins #river-freenet on the bridge's behalf.
+Messages from the IRC channel are transparently mapped to XMPP MUC
+stanzas by Biboumi.
+
+If a user also wants to keep using the old Prosody-based MUC service
+(for other purposes), Biboumi and Prosody can coexist side-by-side on
+different ports (Biboumi on 15222, Prosody on 15223) or Biboumi can
+be configured to connect to Prosody as a component instead of running
+its own c2s listener.  The simplest setup for our purposes is Biboumi
+as standalone XMPP server on 15222, since we no longer depend on
+Prosody for anything.
+
+
+Systemd Integration
+--------------------
+
+Three user-level systemd services will be managed:
+
+1. ergo.service       -- Ergo IRCd
+2. biboumi.service    -- Biboumi XMPP server + IRC gateway
+3. river-irc-bridge.service -- Our bridge.py script
+
+Plus the existing:
+4. freenet.service    -- Freenet daemon (already present)
+
+Note: prosody.service from the old approach is no longer needed and can
+be disabled (systemctl --user disable --now prosody.service).
+
+All service files live under ~/.config/systemd/user/.
+
+river-irc-bridge.service:
+
+::
+
+    [Unit]
+    Description=River -> IRC bridge
+    After=freenet.service
+    Wants=freenet.service
+
+    [Service]
+    Type=simple
+    ExecStart=/usr/bin/python3 /path/to/bridge.py
+    Restart=on-failure
+
+    [Install]
+    WantedBy=default.target
+
+
+Scope Boundaries
+------------------
+
+INCLUDED (v1):
+  - Unidirectional River->IRC message forwarding (text messages only)
+  - Unidirectional IRC->River message forwarding (text messages only)
+  - Nickname-based identity mapping with MemberId disambiguation
+  - Automatic IRC channel creation from River room discovery
+  - Systemd service integration
+
+EXCLUDED (v1, possible future):
+  - Message history replay / backfill
+  - Reactions, edits, deletes bridging
+  - File/attachment bridging
+  - Encryption/decryption (River handles E2E)
+  - Direct Message (DM) bridging
+  - Multiple IRC server support
+  - Web dashboard
+
+
+Advantages Over PROMPT.txt Approach
+-------------------------------------
+
+1.  **Far less code to write.**  The original approach required understanding
+    XEP-0114 (component protocol), XEP-0045 (MUC), slixmpp internals,
+    MAM replay issues, and MUC occupancy model.  The new approach requires
+    understanding IRC protocol basics (PRIVMSG, JOIN, PART) and asyncio
+    socket programming.  The bridge script is ~100 lines.
+
+2.  **No echo/feedback loops.**  IRC servers, by default, do not echo
+    a client's own messages back to it.  When our bridge sends a PRIVMSG
+    to a channel, Ergo does not send it back to the bridge.  This
+    eliminates the entire echo suppression problem that plagued the
+    XMPP component approach.
+
+3.  **Presence for free.**  IRC naturally handles online/offline presence
+    via JOIN/PART.  When a user connects to IRC via Biboumi, Biboumi
+    translates JOIN to XMPP MUC presence.  No custom presence logic needed.
+
+4.  **Nickname management for free.**  Biboumi handles IRC nickname
+    registration and collision resolution.  XMPP clients (via Biboumi)
+    can change nicknames using standard /nick commands.
+
+5.  **Channel creation for free.**  IRC channels are created on first join.
+    Ergo's channel registration is optional.  No special configuration
+    needed for room auto-creation.
+
+6.  **Mature, maintained third-party software.**  Ergo and Biboumi are
+    well-maintained open-source projects in Debian stable.  We are not
+    responsible for their correctness; we just configure them.
+
+7.  **Easier to reason about.**  The data flow is a straight pipeline
+    with no feedback loops: River -> bridge -> IRC -> Biboumi -> XMPP.
+    Each hop is a simple translation.  Debugging is straightforward:
+    check IRC logs to see if the message arrived.
+
+8.  **No more Prosody.**  Biboumi is a complete XMPP server; we no
+    longer need to maintain a separate Prosody instance.  Fewer moving
+    parts, simpler troubleshooting.
+
+
+Disadvantages vs. PROMPT.txt Approach
+---------------------------------------
+
+1.  **More daemons overall.**  We replace Prosody (1 daemon) with Ergo +
+    Biboumi (2 daemons).  Net increase of 1 daemon.  But both are
+    lightweight and designed for production use.
+
+2.  **IRC nickname length limits.**  IRC nicks are limited to 30
+    characters.  While our MemberId+nickname scheme fits within this
+    limit, very long River nicknames may be truncated.
+
+3.  **Non-ASCII nicknames.**  IRC has limited support for non-ASCII
+    characters in nicknames (the RFC allows only ASCII letters, digits,
+    and specific symbols).  Users with Unicode-heavy nicknames will
+    see a sanitized version.
+
+4.  **Two-layer indirection.**  Instead of River <-> XMPP directly,
+    we have River <-> IRC <-> XMPP.  Each layer adds latency (though
+    negligible on localhost) and potential translation artifacts.
+
+5.  **Loss of fine-grained control.**  With the old approach, we had
+    complete control over every aspect of the gateway.  With new approach,
+    we delegate to third-party software.  If we need a custom behavior
+    not supported by Ergo or Biboumi, we may be stuck.
+
+
+Implementation Notes
+---------------------
+
+- Language: Python 3.x (>=3.11, matches Debian 13)
+- No external Python dependencies: asyncio stdlib only
+  (no slixmpp, no aioirc, no irc3 library)
+- IRC protocol implemented via asyncio.open_connection() writing
+  raw IRC commands (NICK, USER, JOIN, PRIVMSG, PONG)
+- JSONL parsing via stdlib json module
+- Process management: asyncio.create_subprocess_exec for riverctl
+- Configuration: TOML (stdlib in Python 3.11+)
+- Logging: Python's logging module, output to stdout for journald
+- All shell scripts (if any) must be POSIX-compliant, use ${variable} syntax
+- QubesOS AppVM constraints apply: config/data under ~/home/user/,
+  user-level systemd, template-level apt installs
