@@ -266,8 +266,6 @@ class RoomManager:
             "--subscribe",
             "--format",
             "json",
-            "--initial-messages",
-            "5",
             room_id,
         ]
         logger.debug("Spawning: %s", " ".join(cmd))

@@ -225,6 +225,8 @@ async def _run_gateway(config: Config) -> None:
     # --- Outbound callback: XMPP → River ---
     def _on_outbound(room_id: str, text: str) -> None:
         room_name = room_name_map.get(room_id, room_id[:12])
+        # Mark this text to suppress echo when it comes back via the stream.
+        xmpp._recently_sent.add(text)
         asyncio.create_task(
             _send_to_river(config.riverctl_path, room_id, room_name, text)
         )

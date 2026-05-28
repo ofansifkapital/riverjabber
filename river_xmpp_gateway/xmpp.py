@@ -143,6 +143,15 @@ class GatewayComponent(ComponentXMPP):
             )
             return
 
+        # Suppress echo: skip messages with text we recently sent to River.
+        # When riverctl message send produces a delta, it comes back through
+        # the stream and gets re-delivered as a groupchat — we must not
+        # forward it back to River.
+        if body in self._recently_sent:
+            logger.debug("Suppressing echo of recently-sent message: %s", body[:60])
+            self._recently_sent.discard(body)
+            return
+
         if self._outbound_callback is not None:
             logger.debug("Outbound message to River room %s: %s", room_id, body)
             await self._outbound_callback(room_id, body)
@@ -152,6 +161,10 @@ class GatewayComponent(ComponentXMPP):
     # MUC room → River room_id mapping.  Populated by main.py when
     # rooms are discovered and MUC JIDs are computed.
     _muc_to_room: dict[str, str] = {}
+
+    # Recently sent message texts (for echo suppression when riverctl
+    # send produces a delta that comes back through the stream).
+    _recently_sent: set[str] = set()
 
     def set_room_mapping(self, muc_jid: str, room_id: str) -> None:
         """Record the mapping from a MUC JID to a River room ID.
