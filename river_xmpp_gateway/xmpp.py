@@ -110,17 +110,19 @@ class GatewayComponent(ComponentXMPP):
         if not from_jid:
             return
 
-        # Only forward messages from the local user.
-        local_jid = JID(self._config.local_user_jid)
-        if from_jid.bare != local_jid.bare:
+        # Forward messages from the local XMPP user (not bridged River users).
+        # River users have JIDs in the riverjabber.localhost domain.
+        # The local user's MUC address is at conference.riverjabber.localhost.
+        if str(from_jid.bare).endswith("@riverjabber.localhost"):
             return
 
         body = msg["body"]
         if not body:
+            # Could be a typing notification (composing chat state) — skip.
             return
 
-        muc_room = msg["from"].bare  # e.g., testroom@conference.riverjabber.localhost
-        if not muc_room.endswith("@conference.riverjabber.localhost"):
+        muc_room = msg["to"].bare if msg["to"] else None
+        if not muc_room:
             return
 
         # The River room ID needs to be resolved.  We store a mapping
