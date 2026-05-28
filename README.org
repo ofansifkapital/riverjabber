@@ -96,8 +96,12 @@ GPLv3 (see [[file:LICENSE][LICENSE]] for full text)
 
 Project scaffold is complete. Room discovery from ~rooms.json~ is
 implemented (branch ~goose/room-discovery~).  The gateway polls for rooms,
-spawns ~riverctl~ subprocesses, and manages their lifecycle — no XMPP
-connection yet.
+spawns ~riverctl~ subprocesses, and manages their lifecycle.
+
+XMPP component connection is implemented on branch =goose/xmpp-component=.
+The gateway connects to Prosody via XEP-0114, parses JSONL from riverctl
+stdout, and routes messages bidirectionally through XEP-0045 MUCs.  Inbound
+and outbound bridge wiring is in place — pending live integration testing.
 
 ** DONE Systemd user service unit
 
