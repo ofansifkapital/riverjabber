@@ -177,9 +177,19 @@ class GatewayComponent(ComponentXMPP):
             room=JID(muc_jid),
             nick="gateway",
             presence_options={"pfrom": self.boundjid.full},
+            timeout=10,
         )
         self._component_rooms.add(muc_jid)
-        logger.debug("Component joined MUC: %s", muc_jid)
+        logger.info("Component joined MUC: %s", muc_jid)
+
+        # Invite the local XMPP user so the room appears in their client.
+        self.plugin["xep_0045"].invite(
+            room=muc_jid,
+            jid=self._config.local_user_jid,
+            reason="River room bridge",
+            mfrom=self.boundjid.full,
+        )
+        logger.debug("Invited %s to MUC %s", self._config.local_user_jid, muc_jid)
 
     async def join_user_to_room(
         self, muc_jid: str, user_jid: str, nick: str
@@ -201,6 +211,7 @@ class GatewayComponent(ComponentXMPP):
             room=JID(muc_jid),
             nick=nick,
             presence_options={"pfrom": user_jid},
+            timeout=10,
         )
 
     async def leave_user_from_room(
