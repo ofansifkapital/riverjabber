@@ -29,6 +29,7 @@ class Config:
     presence_window_secs: int = 3600
     riverctl_path: str = "riverctl"
     rooms_json_path: str | None = None
+    local_user_jid: str = "user@localhost"
     log_level: str = "INFO"
 
     @property

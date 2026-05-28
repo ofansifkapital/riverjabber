@@ -15,5 +15,11 @@ rooms_json_path = "~/.local/share/river/rooms.json"
 # Room discovery
 rooms_poll_interval_secs = 5
 
+# Local XMPP user — messages from this JID are forwarded to River
+local_user_jid = "user@localhost"
+
+# Local XMPP user JID — messages from this user in a MUC are forwarded to River
+local_user_jid = "user@localhost"
+
 # Presence: users who sent a message within this window are considered "present"
 presence_window_secs = 3600
