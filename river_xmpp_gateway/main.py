@@ -65,6 +65,7 @@ async def _handle_river_message(
     xmpp: GatewayComponent,
     room_id_to_name: dict[str, str],
     msg: Any,
+    joined_users: set[str],
 ) -> None:
     """Handle a parsed RiverMessage from a riverctl stream.
 
@@ -91,6 +92,19 @@ async def _handle_river_message(
 
         from_jid = river_id_to_jid(nickname, author)
         muc_jid = room_name_to_muc_jid(room_name)
+
+        # Join the River user to the MUC if not already present.
+        join_key = f"{muc_jid}:{from_jid}"
+        if join_key not in joined_users:
+            try:
+                await xmpp.join_user_to_room(muc_jid, from_jid, nickname or "unknown")
+                joined_users.add(join_key)
+            except Exception:
+                logger.warning(
+                    "Failed to join user %s to MUC %s, sending message anyway",
+                    from_jid,
+                    muc_jid,
+                )
 
         logger.debug(
             "River→XMPP: %s says '%s' in %s",
@@ -167,8 +181,11 @@ async def _run_gateway(config: Config) -> None:
     room_map: dict[str, str] = {}       # muc_jid → room_id
     room_name_map: dict[str, str] = {}  # room_id → room_name
 
+    # Track which users are already joined to each MUC to avoid redundant joins.
+    joined_users: set[str] = set()
+
     async def _on_room_message(room_id: str, msg: Any) -> None:
-        await _handle_river_message(xmpp, room_name_map, msg)
+        await _handle_river_message(xmpp, room_name_map, msg, joined_users)
 
     async def _on_room_added(room_id: str, room_name: str) -> None:
         muc_jid = room_name_to_muc_jid(room_name)
