@@ -136,10 +136,24 @@ a user-level Prosody server: main config, virtual host configs, MUC
 + component config, and systemd user unit.  See "Prosody Setup"
 under Installation for install instructions.
 
-** TODO XMPP component via slixmpp
+** DONE XMPP component via slixmpp
 
 Connect as an XMPP component ([[https://xmpp.org/extensions/xep-0114.html][XEP-0114]]) to Prosody on
 =127.0.0.1:15347= with domain =riverjabber.localhost= and shared secret.
+
+Implemented in branch =goose/xmpp-component=:
+- =river_xmpp_gateway/xmpp.py=: ~GatewayComponent(ComponentXMPP)~ subclass
+  manages XEP-0114 connection, XEP-0045 MUC rooms, and bidirectional
+  message routing.
+- =river_xmpp_gateway/jid.py=: JID sanitization and identity mapping
+  (~sanitize_nodeprep~, ~river_id_to_jid~, ~room_name_to_muc_jid~).
+- =river_xmpp_gateway/rooms.py=: JSONL stdout reader parses
+  ~RiverMessage~ objects from riverctl stream output and delivers them
+  to registered callbacks.
+- =river_xmpp_gateway/main.py=: wires GatewayComponent and RoomManager
+  together — inbound messages flow through ~send_room_message()~ to
+  the MUC; outbound messages from the local XMPP user spawn
+  ~riverctl message send~.
 
 Requires Prosody config (provided in =prosody-config/=):
 #+begin_src
