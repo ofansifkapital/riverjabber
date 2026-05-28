@@ -61,7 +61,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _handle_river_message(
+async def _handle_river_message(
     xmpp: GatewayComponent,
     room_id_to_name: dict[str, str],
     msg: Any,
@@ -98,7 +98,7 @@ def _handle_river_message(
             text[:80],
             muc_jid,
         )
-        xmpp.send_room_message(muc_jid, from_jid, text)
+        await xmpp.send_room_message(muc_jid, from_jid, text)
     except Exception:
         logger.exception("Failed to handle River message")
 
@@ -168,7 +168,7 @@ async def _run_gateway(config: Config) -> None:
     room_name_map: dict[str, str] = {}  # room_id → room_name
 
     async def _on_room_message(room_id: str, msg: Any) -> None:
-        _handle_river_message(xmpp, room_name_map, msg)
+        await _handle_river_message(xmpp, room_name_map, msg)
 
     async def _on_room_added(room_id: str, room_name: str) -> None:
         muc_jid = room_name_to_muc_jid(room_name)
