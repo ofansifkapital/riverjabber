@@ -121,8 +121,16 @@ class GatewayComponent(ComponentXMPP):
             # Could be a typing notification (composing chat state) — skip.
             return
 
-        muc_room = msg["to"].bare if msg["to"] else None
-        if not muc_room:
+        # Determine the MUC room from the sender's JID.
+        # In a MUC groupchat, msg['from'] is the sender's room JID
+        # (e.g., freenet@conference.riverjabber.localhost/user).
+        # The bare JID identifies the room.
+        muc_room = str(from_jid.bare)
+
+        # Only forward messages addressed to the component itself.
+        # Prosody broadcasts to all occupants; we only want the copy
+        # sent to us (riverjabber.localhost), not copies to River users.
+        if not str(msg["to"]).endswith(self.boundjid.domain):
             return
 
         # The River room ID needs to be resolved.  We store a mapping
