@@ -453,3 +453,51 @@ The `msg['from']` JID will be `user@localhost/riverjabber` (the local
 user's full JID in the MUC).  We identify this as a local outbound
 message by checking if the JID's bare part matches the local user JID
 (`user@localhost`).
+
+### Message Edits: Limitation & Future Work
+
+River represents edits, deletes, and reactions as *action messages*
+(`content_type = ACTION`, i.e. `ActionContentV1`).  These are separate
+delta entries from the original text message.
+
+riverctl's `message stream --subscribe --format json` filters out
+action messages via `is_action()`, so the JSONL stream only contains
+displayable text messages.  This means:
+
+- **Edits** are invisible to the gateway.  Once a message is delivered
+  to XMPP, subsequent edits to that message will not be seen.
+- **Deletes** are invisible.  (Low priority — deletions don't need to
+  be mirrored.)
+- **Reactions** are invisible.
+
+For v1 this is acceptable — the PROMPT.txt scope already excludes
+reactions, edits, and deletes.  However, message edits are a
+**desired feature for a future version**.
+
+Possible approaches for edit bridging:
+
+1. **Add an `--include-actions` flag upstream in riverctl** that passes
+   action messages through in the JSONL stream, so the gateway can see
+   edit/delete/react deltas and translate them to XMPP.
+
+2. **Re-fetch room state periodically** (e.g. `riverctl message list`)
+   and compare message IDs/content, generating synthetic "edited" XMPP
+   messages for any changed messages.  This adds complexity and latency.
+
+3. **Talk to the Freenet daemon WebSocket directly**, bypassing
+   riverctl.  This would give raw access to all deltas including
+   actions, but requires reimplementing CBOR parsing, contract key
+   management, and WASM migration — exactly what we designed the
+   riverctl subprocess model to avoid.
+
+The preferred approach is option 1 — it keeps the gateway's simple
+subprocess model intact and doesn't duplicate River client logic.  It
+would need to be contributed upstream to the River project.
+
+For edit *display* in XMPP, the gateway could either:
+
+- **In-place edit**: Update the original XMPP message body (if XMPP
+  message correction via XEP-0308 is supported by the client).
+- **New message**: Send a new groupchat message like
+  `[edited] Alice: updated message text` so the edit is visible even
+  in clients without XEP-0308 support.
