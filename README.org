@@ -145,7 +145,8 @@ under Installation for install instructions.
 Connect as an XMPP component ([[https://xmpp.org/extensions/xep-0114.html][XEP-0114]]) to Prosody on
 =127.0.0.1:15347= with domain =riverjabber.localhost= and shared secret.
 
-Implemented in branch =goose/xmpp-component=:
+Implemented in branch =goose/xmpp-component= which then got merged
+into branch =master=:
 - =river_xmpp_gateway/xmpp.py=: ~GatewayComponent(ComponentXMPP)~ subclass
   manages XEP-0114 connection, XEP-0045 MUC rooms, and bidirectional
   message routing.
