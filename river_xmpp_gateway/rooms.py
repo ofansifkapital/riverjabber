@@ -2,6 +2,9 @@
 
 Polls rooms.json periodically, diffs against the current room set, and
 manages riverctl message-stream subprocesses for each active room.
+
+Each stream's stdout (JSONL lines) is read asynchronously and forwarded
+to a message callback registered by the caller (main.py).
 """
 
 from __future__ import annotations
@@ -11,7 +14,7 @@ import json
 import logging
 import signal
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Awaitable
 
 logger = logging.getLogger("river-xmpp-gateway.rooms")
 
@@ -75,8 +78,73 @@ def _extract_room_name(room_info: dict[str, Any]) -> str | None:
     return None
 
 
+# ---------------------------------------------------------------------------
+# Typed message representation from riverctl JSONL output
+# ---------------------------------------------------------------------------
+
+class RiverMessage:
+    """A parsed message from the riverctl JSONL stream.
+
+    Fields match the JSON output from `riverctl message stream --format json`
+    as documented in api.rs's `output_message` and `subscribe_and_stream`.
+    """
+
+    __slots__ = (
+        "message_id", "room_id", "author", "nickname",
+        "content", "timestamp", "edited", "reactions",
+    )
+
+    def __init__(
+        self,
+        message_id: str,
+        room_id: str,
+        author: str,
+        nickname: str | None,
+        content: str,
+        timestamp: str,
+        edited: bool = False,
+        reactions: dict[str, int] | None = None,
+    ) -> None:
+        self.message_id = message_id
+        self.room_id = room_id
+        self.author = author          # 8-char base32 MemberId
+        self.nickname = nickname      # preferred_nickname or None
+        self.content = content
+        self.timestamp = timestamp    # RFC 3339
+        self.edited = edited
+        self.reactions = reactions or {}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> RiverMessage:
+        """Parse a RiverMessage from a JSON dict as emitted by riverctl."""
+        return cls(
+            message_id=data.get("message_id", ""),
+            room_id=data.get("room", ""),
+            author=data.get("author", ""),
+            nickname=data.get("nickname"),
+            content=data.get("content", ""),
+            timestamp=data.get("timestamp", ""),
+            edited=data.get("edited", False),
+            reactions=data.get("reactions", {}),
+        )
+
+
+MessageCallback = Callable[[str, RiverMessage], Awaitable[None]]
+"""A callback receiving (room_id, RiverMessage)."""
+
+RoomChangeCallback = Callable[[str, str], Awaitable[None]]
+"""A callback receiving (room_id, room_name) when a new room is added."""
+
+RoomRemoveCallback = Callable[[str], Awaitable[None]]
+"""A callback receiving (room_id) when a room is removed."""
+
+
 class RoomManager:
-    """Manages room discovery and riverctl subprocess lifecycle."""
+    """Manages room discovery and riverctl subprocess lifecycle.
+
+    Reads rooms.json periodically, spawns riverctl stream subprocesses,
+    and delivers parsed messages to a registered callback.
+    """
 
     def __init__(
         self,
@@ -85,8 +153,38 @@ class RoomManager:
     ) -> None:
         self._rooms_json_path = rooms_json_path
         self._riverctl_path = riverctl_path
+
         # room_id → asyncio.subprocess.Process
         self._processes: dict[str, asyncio.subprocess.Process] = {}
+        # room_id → asyncio.Task (stdout reader)
+        self._reader_tasks: dict[str, asyncio.Task[None]] = {}
+        # room_id → room_name for currently active rooms
+        self._active_rooms: dict[str, str] = {}
+
+        # Registered callbacks
+        self._message_callback: MessageCallback | None = None
+        self._room_added_callback: RoomChangeCallback | None = None
+        self._room_removed_callback: RoomRemoveCallback | None = None
+
+    def set_message_callback(self, cb: MessageCallback) -> None:
+        """Register a callback for incoming River messages."""
+        self._message_callback = cb
+
+    def set_room_added_callback(self, cb: RoomChangeCallback) -> None:
+        """Register a callback invoked when a new room is discovered."""
+        self._room_added_callback = cb
+
+    def set_room_removed_callback(self, cb: RoomRemoveCallback) -> None:
+        """Register a callback invoked when a room is removed."""
+        self._room_removed_callback = cb
+
+    @property
+    def active_rooms(self) -> dict[str, str]:
+        """Return currently active rooms as {room_id: room_name}.
+
+        Only populated for rooms that were discovered with a name.
+        """
+        return dict(self._active_rooms)
 
     async def run(self, poll_interval_secs: int) -> None:
         """Run the room discovery loop forever.
@@ -132,15 +230,31 @@ class RoomManager:
 
         for room_id in removed:
             logger.info("Removing room: %s", room_id)
+            self._active_rooms.pop(room_id, None)
+            if self._room_removed_callback is not None:
+                try:
+                    await self._room_removed_callback(room_id)
+                except Exception:
+                    logger.exception(
+                        "Error in room-removed callback for %s", room_id
+                    )
             await self._stop_stream(room_id)
 
         for room_id in added:
             room_name = current_rooms[room_id]
             logger.info("New room discovered: %s (%s)", room_name, room_id)
+            self._active_rooms[room_id] = room_name
             await self._start_stream(room_id)
+            if self._room_added_callback is not None:
+                try:
+                    await self._room_added_callback(room_id, room_name)
+                except Exception:
+                    logger.exception(
+                        "Error in room-added callback for %s", room_id
+                    )
 
     async def _start_stream(self, room_id: str) -> None:
-        """Spawn riverctl message stream for a room.
+        """Spawn riverctl message stream for a room and start reading stdout.
 
         Args:
             room_id: The River room ID to subscribe to.
@@ -173,25 +287,95 @@ class RoomManager:
             "Started riverctl stream for room %s (pid %d)", room_id, process.pid
         )
 
+        # Spawn a reader task that reads JSONL from stdout.
+        reader_task = asyncio.create_task(self._read_stream(room_id, process))
+        self._reader_tasks[room_id] = reader_task
+
+    async def _read_stream(
+        self, room_id: str, process: asyncio.subprocess.Process
+    ) -> None:
+        """Read JSONL lines from a riverctl subprocess stdout.
+
+        Parses each line and invokes the message callback.  Runs until
+        the process exits or stdout is closed.
+
+        Args:
+            room_id: The River room ID this stream belongs to.
+            process: The running subprocess.
+        """
+        if process.stdout is None:
+            logger.error("No stdout for riverctl stream of room %s", room_id)
+            return
+
+        logger.debug("Started reader for room %s (pid %d)", room_id, process.pid)
+
+        try:
+            while True:
+                line = await process.stdout.readline()
+                if not line:
+                    # EOF — subprocess exited or stdout closed
+                    break
+
+                line_str = line.decode("utf-8", errors="replace").strip()
+                if not line_str:
+                    continue
+
+                try:
+                    data = json.loads(line_str)
+                except json.JSONDecodeError:
+                    logger.warning(
+                        "Invalid JSON from riverctl for room %s: %s",
+                        room_id,
+                        line_str[:120],
+                    )
+                    continue
+
+                msg = RiverMessage.from_json(data)
+                if self._message_callback is not None:
+                    try:
+                        await self._message_callback(room_id, msg)
+                    except Exception:
+                        logger.exception(
+                            "Error in message callback for room %s", room_id
+                        )
+        except asyncio.CancelledError:
+            logger.debug("Reader task cancelled for room %s", room_id)
+        except Exception:
+            logger.exception("Reader error for room %s", room_id)
+        finally:
+            logger.debug("Reader stopped for room %s", room_id)
+
     async def _stop_stream(self, room_id: str) -> None:
-        """Terminate a riverctl stream subprocess.
+        """Terminate a riverctl stream subprocess and its reader task.
 
         Args:
             room_id: The room whose subprocess should be stopped.
         """
+        # Cancel the reader task first.
+        reader_task = self._reader_tasks.pop(room_id, None)
+        if reader_task is not None and not reader_task.done():
+            reader_task.cancel()
+            try:
+                await reader_task
+            except asyncio.CancelledError:
+                pass
+
         process = self._processes.pop(room_id, None)
         if process is None:
             return
 
         if process.returncode is None:
-            logger.debug("Terminating riverctl for room %s (pid %d)", room_id, process.pid)
+            logger.debug(
+                "Terminating riverctl for room %s (pid %d)", room_id, process.pid
+            )
             try:
                 process.send_signal(signal.SIGTERM)
                 try:
                     await asyncio.wait_for(process.wait(), timeout=5.0)
                 except TimeoutError:
                     logger.warning(
-                        "riverctl for room %s did not exit, sending SIGKILL", room_id
+                        "riverctl for room %s did not exit, sending SIGKILL",
+                        room_id,
                     )
                     process.kill()
                     await process.wait()
