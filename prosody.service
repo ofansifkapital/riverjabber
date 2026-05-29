@@ -1,0 +1,14 @@
+# ~/.config/systemd/user/prosody.service
+[Unit]
+Description=Prosody XMPP Server (Freenet River Bridge)
+After=network.target freenet.service
+BindsTo=freenet.service
+PartOf=freenet.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/prosody --config %h/.config/prosody/prosody.cfg.lua
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
