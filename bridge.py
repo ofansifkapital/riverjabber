@@ -79,7 +79,7 @@ async def run():
             "riverctl", "message", "stream", "--subscribe", "--format", "json", room_id,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
         )
-        logger.info("Joined %s for room %s", chan, name)
+        logger.info("Joined channel %s for room '%s'", chan, name)
 
         async def read_river():
             assert proc.stdout
@@ -139,9 +139,17 @@ async def run():
     asyncio.create_task(poller())
 
     # Read IRC messages
+    # Add a log so we know we entered the main dispatch loop
+    logger.info("Bridge running, waiting for IRC messages...")
+
     try:
         while True:
             line = await read_line(reader)
+
+            if not line:
+                logger.warning("Empty line — server closed connection")
+                break
+
             logger.debug("<<< %s", line)
 
             if line.startswith("PING "):
@@ -174,7 +182,7 @@ async def run():
             await proc.wait()
 
     except (ConnectionError, asyncio.CancelledError):
-        pass
+        logger.info("IRC connection lost (shutting down)")
     finally:
         for rid in list(active.keys()):
             await teardown(rid)
