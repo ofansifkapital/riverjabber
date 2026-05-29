@@ -10,7 +10,6 @@
 
 [Unit]
 Description=Ergo IRC server (user instance)
-Documentation=file:%h/.local/share/ergo/ircd.lock
 After=network.target
 
 [Service]
