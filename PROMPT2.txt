@@ -45,38 +45,33 @@ Pipeline Architecture
 
 ::
 
-    +--------------+                    +----------+  IRC   +--------+  XMPP       +--------+
-    |   Freenet    |                    |   IRC    |<------>| Ergo   |<----------->| Biboumi|<---> Gajim
-    |   Daemon     |  riverctl stream  |  Bridge  |  :16667 |(IRCd)  | (XMPP c2s) |(XM->IR)|
-    |   :7509      |<------------------>| (Python) |         |:16666  |  :15222     |        |
-    +--------------+  riverctl send     +----------+         +--------+             +--------+
-                       per room TCP
+    +--------------+                    +----------+  IRC   +--------+  XMPP   +---------+  XMPP  +------+
+    |   Freenet    |                    |   IRC    |<------>| Ergo   |<------->| Biboumi |<------>|Prosody|<---> Gajim
+    |   Daemon     |  riverctl stream  |  Bridge  |  :16667 |(IRCd)  |  XEP-   | (XMPP-> |:15222  |      |
+    |   :7509      |<------------------>| (Python) |         |:16666  |  0114   |  IRC)   |        |      |
+    +--------------+  riverctl send     +----------+         +--------+  comp.  +---------+        +------+
+                       per room TCP                            :15347
 
-KEY INSIGHT: In this new architecture, Biboumi is the XMPP server that
-Gajim connects to.  There is no Prosody involved.  Biboumi handles XMPP
-client connections (c2s) directly and translates between XMPP and IRC.
-This eliminates the entire XMPP-component complexity from PROMPT.txt.
-
-Biboumi is a full XMPP server with a built-in IRC gateway.  It:
-  - Listens for XMPP client connections on port 15222 (c2s)
-  - Translates XMPP MUC rooms to IRC channels and back
-  - Handles all XMPP protocol details (presence, join, leave, nicknames)
-  - Does NOT require a separate XMPP server like Prosody
+Biboumi connects to Prosody as an XEP-0114 external component -- it does
+NOT run its own client-facing port.  Prosody remains the XMPP server that
+Gajim connects to.  Biboumi translates between IRC and XMPP, and Prosody
+handles client connections, authentication, and MUC services.
 
 The pipeline is a straight line:
 
-    River -> bridge.py (reads riverctl stdout)
-         -> Ergo (IRC server, localhost:16666)
-         -> Biboumi (XMPP server + IRC gateway, c2s at :15222)
-         -> Gajim (XMPP client)
+  River -> bridge.py (reads riverctl stdout)
+       -> Ergo (IRC server, localhost:16666)
+       -> Biboumi (XEP-0114 component, connects to Prosody at :15347)
+       -> Prosody (XMPP server, c2s at :15222)
+       -> Gajim (XMPP client)
 
 And in reverse:
 
-    Gajim -> Biboumi -> Ergo -> bridge.py (calls riverctl message send) -> River
+  Gajim -> Prosody -> Biboumi -> Ergo -> bridge.py (calls riverctl message send) -> River
 
 
 Data Flow
-----------
+------------
 
 INBOUND (River -> IRC -> XMPP):
 
@@ -86,14 +81,15 @@ INBOUND (River -> IRC -> XMPP):
   3. For each message, bridge.py sends to Ergo:
         PRIVMSG #river-room-name :<author_nick>: <message_text>
   4. Ergo delivers to channel occupants, including Biboumi
-  5. Biboumi translates IRC PRIVMSG to XMPP groupchat message
-     and sends to connected XMPP clients (Gajim)
-  6. Gajim displays the message
+  5. Biboumi translates IRC PRIVMSG to XMPP groupchat stanza
+     and sends to Prosody via the component connection
+  6. Prosody delivers to connected XMPP clients (Gajim)
 
 OUTBOUND (XMPP -> IRC -> River):
 
-  1. User sends a groupchat message in Gajim to #channel@biboumi.localhost
-  2. Biboumi receives the XMPP groupchat stanza
+  1. User sends a groupchat message in Gajim to a MUC
+  2. Prosody routes the message to Biboumi (since the MUC is hosted at
+     Biboumi's domain: #channel@biboumi.localhost)
   3. Biboumi translates to IRC PRIVMSG and sends to Ergo
   4. Ergo delivers to channel occupants, including bridge.py
   5. bridge.py receives the IRC PRIVMSG from Ergo (skipping its own messages)
@@ -107,13 +103,12 @@ Environment
 - Debian 13 (stable), running as a QubesOS TemplateBased AppVM
 - Because AppVM's only persistent storage is ~/home/user/, all daemon
   configuration and data lives under ~/.config/ and ~/.local/share/
-- Biboumi (XMPP server + IRC gateway) installed at template level
-  (apt install biboumi)
-- Ergo (ergochat) IRC server installed at template level
-  (apt install ergochat)
+- Prosody is installed at the template level (apt install prosody),
+  runs as a user-level systemd service (same as PROMPT.txt)
+- Biboumi installed at template level (apt install biboumi)
+- Ergo (ergochat) installed at template level (apt install ergochat)
 - Freenet daemon (freenet-core) running on localhost, port 7509
 - All ports >1024 to avoid needing root privileges
-- No Prosody needed -- Biboumi serves as the XMPP server directly
 
 
 Port Map
@@ -122,16 +117,34 @@ Port Map
 | Service              | Port    | Notes                              |
 |----------------------|---------|------------------------------------|
 | Ergo IRCd (plain)    | 16666   | Localhost only.  Used by bridge.py |
-| Ergo IRCd (TLS)      | 16667   | Localhost only.  Used by bridge.py |
-| Biboumi (c2s)        | 15222   | Gajim connects here (XMPP c2s)     |
+| Ergo IRCd (TLS)      | 16667   | Used by Biboumi (optional)         |
+| Biboumi -> Prosody   | 15347   | XEP-0114 component connection      |
+| Prosody (c2s)        | 15222   | Gajim connects here                |
 | Freenet daemon       | 7509    | River's Freenet backend            |
 
-Biboumi listens on 15222 as its XMPP client-to-server port (analogous to
-Prosody's c2s port from the old setup).  Standard XMPP c2s port 5222
-requires root on most systems, so we use 15222 instead.
+Ergo listens on high ports (>1024) because standard IRC ports 6667/6697
+require root.  Prosody and Biboumi use the same convention (15222/15347),
+inherited from PROMPT.txt.
 
-Ergo listens on 16666 (plain) and 16667 (TLS).  Standard IRC ports 6667
-and 6697 require root; 16666/16667 are the user-level equivalents.
+Ergo is configured to only listen on localhost (127.0.0.1:16666 for plain,
+:16667 for TLS).  Since all traffic is localhost-only, the TLS port is
+optional but provides safety against accidental exposure.
+
+Biboumi connects to Prosody as an external component (XEP-0114) on
+127.0.0.1:15347, using a shared secret.  This is identical to how our
+old GatewayComponent connected.  Biboumi's component hostname is
+"biboumi.localhost" (distinct from the old "riverjabber.localhost"
+domain).
+
+
+Port Selection Rationale
+--------------------------
+
+- 16666/16667: IRC standard ports 6667/6697 shifted by +10000 to run
+  as user-level (same pattern as Prosody's 15222/15347 vs standard
+  5222/5347).
+- 15347: Prosody's component port (unchanged from PROMPT.txt).
+- 15222: Prosody's c2s port (unchanged from PROMPT.txt).
 
 
 Bridge Script (bridge.py)
@@ -164,13 +177,12 @@ Design:
 - IRC messages from the bot itself are discarded (no echo: IRC servers
   by default do not echo a client's own messages back to it)
 - IRC messages with ACTION / CTCP are skipped
-- Nicknames on IRC are the River user's author_member_id (8 chars) or
-  preferred_nickname; collision-free by construction (IRC nick limit is
-  30 chars, well within bounds)
+- River users appear in IRC with their MemberId prefix + truncated
+  nickname for disambiguation (see identity mapping below)
 
 
 River Identity Mapping (River User -> IRC Nick)
-------------------------------------------------
+-------------------------------------------------
 
 Each River user is represented in IRC as:
 
@@ -214,6 +226,14 @@ Example: "Freenet" -> "#river-freenet"
 This avoids any collision with other IRC channels on the Ergo server.
 The "river-" prefix is a namespace convention.
 
+On the XMPP side, Gajim users join these channels at:
+
+    #river-freenet@biboumi.localhost
+
+Biboumi receives this join request, connects to Ergo if not already
+connected, and joins #river-freenet on the user's behalf.  From the
+user's perspective, it's an XMPP MUC just like any other.
+
 
 Direct Message / Private Message Handling
 ----------------------------------
@@ -234,11 +254,13 @@ leave it at defaults since the local-only setup is safe.
 Ergo Configuration (ircd.yaml)
 --------------------------------
 
-The Ergo config lives at an appropriate user-level path, such as:
+Package install path: /etc/ergochat/ircd.yaml
 
-    ~/.config/ergo/ircd.yaml
+Since this is a QubesOS AppVM, /etc/ does not persist across reboots.
+We need to place the config in ~/.config/ergo/ircd.yaml and create a
+user-level systemd unit that points to it.
 
-Key settings for our setup:
+Copy the default config and modify these sections:
 
 .. code-block:: yaml
 
@@ -252,88 +274,142 @@ Key settings for our setup:
            "[::1]:16666":
            "127.0.0.1:16667":
                tls:
-                   # Self-signed cert generated by Ergo
+                   # Self-signed cert generated by Ergo on first run
                proxy: false
-       # Disable external connections -- localhost only
 
    accounts:
        registration:
-           enabled: true     # Allow the bridge bot to register
+           enabled: true
            allow-before-connect: false
        authentication-enabled: true
 
-   # No operators needed initially; bridge registers its own bot account
-
    channels:
-       # Channels can be created on-the-fly by the bridge bot
        registration:
            enabled: false    # Don't require channel registration
 
+   # Disable opers for now (the bridge uses a regular user account)
+   opers: {}
+
 Ergo will auto-generate a self-signed TLS certificate on first run
-if none is provided.  This is sufficient for localhost-only use.
+if none is provided.  The data directory goes under ~/.local/share/ergo/
+(or wherever the user-level systemd unit points).
+
+The user-level systemd unit for Ergo:
+
+::
+
+    [Unit]
+    Description=Ergo IRC server (user instance)
+    After=network.target
+
+    [Service]
+    Type=notify
+    ExecStart=/usr/bin/ergochat run --conf %h/.config/ergo/ircd.yaml
+    ExecReload=/bin/kill -HUP $MAINPID
+    Restart=on-failure
+    LimitNOFILE=1048576
+
+    [Install]
+    WantedBy=default.target
+
+Place at: ~/.config/systemd/user/ergo.service
 
 
 Biboumi Configuration (biboumi.cfg)
 -------------------------------------
 
-The Biboumi config lives at:
+Package install path: /etc/biboumi/biboumi.cfg
 
-    ~/.config/biboumi/biboumi.cfg
+Since this is a QubesOS AppVM, we need a user-level copy.
+Place at: ~/.config/biboumi/biboumi.cfg
 
 Key settings:
 
 .. code-block:: ini
 
-   hostname = localhost
-   client_port = 15222
+   hostname = biboumi.localhost
+   password = <shared-secret-matching-prosody>
+   xmpp_server_ip = 127.0.0.1
+   port = 15347
    admin = user@localhost
-   irc_host = 127.0.0.1
-   irc_port = 16666
    realname_customization = true
    realname_from_jid = false
 
-Important: Biboumi's hostname is set to "localhost".  This means Gajim
-connects to Biboumi at localhost:15222 with JID user@localhost (same
-credentials as before, since Biboumi can be configured to use its own
-authentication or delegate to an external service).
+Biboumi's hostname ("biboumi.localhost") must be configured as an
+external component in Prosody, with the matching shared secret.
 
-In this configuration, Biboumi is a standalone XMPP server -- NOT a
-component connecting to Prosody.  Gajim connects directly to Biboumi
-for both its regular XMPP account and the IRC-bridged MUC rooms.
+The admin field (user@localhost) allows Biboumi's owner to administrate
+the gateway via standard XMPP ad-hoc commands.
 
-When a Gajim user wants to join a River room (mapped to an IRC channel),
-they join:
+The user-level systemd unit for Biboumi:
 
-    #river-freenet@localhost
+::
 
-Biboumi receives this as an IRC channel join request, connects to Ergo
-at 127.0.0.1:16666, and joins #river-freenet on the bridge's behalf.
-Messages from the IRC channel are transparently mapped to XMPP MUC
-stanzas by Biboumi.
+    [Unit]
+    Description=Biboumi XMPP->IRC gateway (user instance)
+    After=network.target
 
-If a user also wants to keep using the old Prosody-based MUC service
-(for other purposes), Biboumi and Prosody can coexist side-by-side on
-different ports (Biboumi on 15222, Prosody on 15223) or Biboumi can
-be configured to connect to Prosody as a component instead of running
-its own c2s listener.  The simplest setup for our purposes is Biboumi
-as standalone XMPP server on 15222, since we no longer depend on
-Prosody for anything.
+    [Service]
+    Type=notify
+    ExecStart=/usr/bin/biboumi %h/.config/biboumi/biboumi.cfg
+    ExecReload=/bin/kill -s USR1 $MAINPID
+    Restart=on-failure
+
+    [Install]
+    WantedBy=default.target
+
+Place at: ~/.config/systemd/user/biboumi.service
+
+
+Prosody Configuration
+-----------------------
+
+The existing Prosody setup from PROMPT.txt remains largely unchanged.
+We need to:
+
+1. Add Biboumi as a new external component:
+
+   .. code-block:: lua
+
+      Component "biboumi.localhost"
+          component_secret = "<shared-secret>"
+
+   This goes in ~/.config/prosody/conf.avail/riverjabber.cfg.lua (or
+   a new file biboumi.cfg.lua).
+
+2. Remove (or keep disabled) the old Component "riverjabber.localhost"
+   that was used by the old gateway.  Since the old gateway is no longer
+   running, it won't connect, and Prosody will just log warnings.
+   Cleanest to remove it.
+
+3. Ensure the MUC component "conference.riverjabber.localhost" remains
+   active if other MUC rooms are used; otherwise it can also be removed.
+
+Note: Biboumi hosts MUC rooms at its own domain.  When Gajim wants to
+join a River room, it joins:
+
+    #river-freenet@biboumi.localhost
+
+Biboumi translates this to IRC channel #river-freenet on Ergo.
+Prosody's MUC service (conference.riverjabber.localhost) is not involved
+in bridged chat.
+
+The old conference.riverjabber.localhost MUC component can be kept for
+backward compatibility or removed for simplicity.  If kept, it will
+just host an empty set of rooms since the gateway no longer creates them.
 
 
 Systemd Integration
---------------------
+---------------------
 
-Three user-level systemd services will be managed:
+Four user-level systemd services will be managed:
 
-1. ergo.service       -- Ergo IRCd
-2. biboumi.service    -- Biboumi XMPP server + IRC gateway
-3. river-irc-bridge.service -- Our bridge.py script
+1. prosody.service    -- Prosody XMPP server (unchanged from PROMPT.txt)
+2. ergo.service       -- Ergo IRCd
+3. biboumi.service    -- Biboumi XMPP->IRC gateway
+4. river-irc-bridge.service -- Our bridge.py script
 
-Plus the existing:
-4. freenet.service    -- Freenet daemon (already present)
-
-Note: prosody.service from the old approach is no longer needed and can
-be disabled (systemctl --user disable --now prosody.service).
+Plus the existing freenet.service (Freenet daemon already present).
 
 All service files live under ~/.config/systemd/user/.
 
@@ -399,8 +475,8 @@ Advantages Over PROMPT.txt Approach
     can change nicknames using standard /nick commands.
 
 5.  **Channel creation for free.**  IRC channels are created on first join.
-    Ergo's channel registration is optional.  No special configuration
-    needed for room auto-creation.
+    Ergo's channel registration is optional.  No special Prosody
+    configuration needed.
 
 6.  **Mature, maintained third-party software.**  Ergo and Biboumi are
     well-maintained open-source projects in Debian stable.  We are not
@@ -408,27 +484,24 @@ Advantages Over PROMPT.txt Approach
 
 7.  **Easier to reason about.**  The data flow is a straight pipeline
     with no feedback loops: River -> bridge -> IRC -> Biboumi -> XMPP.
-    Each hop is a simple translation.  Debugging is straightforward:
-    check IRC logs to see if the message arrived.
-
-8.  **No more Prosody.**  Biboumi is a complete XMPP server; we no
-    longer need to maintain a separate Prosody instance.  Fewer moving
-    parts, simpler troubleshooting.
+    Debugging is straightforward: check IRC logs to see if the message
+    arrived at Ergo; check Biboumi logs to see if it was forwarded to
+    XMPP.
 
 
 Disadvantages vs. PROMPT.txt Approach
 ---------------------------------------
 
-1.  **More daemons overall.**  We replace Prosody (1 daemon) with Ergo +
-    Biboumi (2 daemons).  Net increase of 1 daemon.  But both are
-    lightweight and designed for production use.
+1.  **More daemons.**  We add Ergo and Biboumi (2 new daemons).  Prosody
+    stays.  More moving parts means more potential failure points,
+    though both are lightweight and production-quality.
 
 2.  **IRC nickname length limits.**  IRC nicks are limited to 30
     characters.  While our MemberId+nickname scheme fits within this
     limit, very long River nicknames may be truncated.
 
 3.  **Non-ASCII nicknames.**  IRC has limited support for non-ASCII
-    characters in nicknames (the RFC allows only ASCII letters, digits,
+    characters in nicknames (RFC allows only ASCII letters, digits,
     and specific symbols).  Users with Unicode-heavy nicknames will
     see a sanitized version.
 
@@ -440,6 +513,9 @@ Disadvantages vs. PROMPT.txt Approach
     complete control over every aspect of the gateway.  With new approach,
     we delegate to third-party software.  If we need a custom behavior
     not supported by Ergo or Biboumi, we may be stuck.
+
+6.  **Port configuration overhead.**  Using non-standard ports (16666,
+    16667) requires extra setup.  Standard ports would require root.
 
 
 Implementation Notes
