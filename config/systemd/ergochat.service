@@ -3,13 +3,14 @@
 # Install:
 #   cp config/systemd/ergo.service ~/.config/systemd/user/
 #   systemctl --user daemon-reload
-#   systemctl --user enable --now ergo.service
+#   systemctl --user enable --now ergochat.service
 #
 # Before first run, initialize the database:
 #   ergochat initdb --conf ~/.config/ergo/ircd.yaml
 
 [Unit]
 Description=Ergo IRC server (user instance)
+Documentation=file:/usr/share/doc/ergochat/MANUAL.md.gz
 After=network.target
 
 [Service]
