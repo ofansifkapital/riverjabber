@@ -1,0 +1,116 @@
+# Ergo IRC server configuration for the River ↔ IRC ↔ XMPP gateway.
+#
+# This is a minimal configuration for localhost-only, user-level operation.
+# Copy to ~/.config/ergo/ircd.yaml.
+#
+# Generated with: ergochat defaultconfig > ~/.config/ergo/ircd.yaml
+# Then heavily trimmed to only the settings we need.  See
+# /usr/share/doc/ergochat/examples/default.yaml for the full reference.
+
+network:
+    name: LocalRiver
+
+server:
+    name: local.river
+    listeners:
+        # Plaintext IRC — localhost only, high port (no root needed)
+        "127.0.0.1:16666":
+        "[::1]:16666":
+    lookup-hostnames: false
+    check-ident: false
+    coerce-ident: '~u'
+    ip-cloaking:
+        enabled: true
+        netname: "irc"
+        cidr-len-ipv4: 32
+        cidr-len-ipv6: 64
+        num-bits: 64
+    ip-limits:
+        count: true
+        max-concurrent-connections: 16
+        throttle: true
+        window: 10m
+        max-connections-per-window: 32
+        cidr-len-ipv4: 32
+        cidr-len-ipv6: 64
+        exempted:
+            - "localhost"
+    max-sendq: 96k
+    compatibility:
+        force-trailing: true
+        send-unprefixed-sasl: true
+        allow-truncation: false
+
+accounts:
+    authentication-enabled: true
+    registration:
+        enabled: true
+        allow-before-connect: true
+        throttling:
+            enabled: false
+        bcrypt-cost: 4
+    login-throttling:
+        enabled: false
+    skip-server-password: true
+    login-via-pass-command: true
+    require-sasl:
+        enabled: false
+    nick-reservation:
+        enabled: true
+        additional-nick-limit: 0
+        method: strict
+        force-nick-equals-account: false
+    multiclient:
+        enabled: true
+        allowed-by-default: true
+        always-on: "opt-in"
+
+channels:
+    default-modes: +ntC
+    max-channels-per-client: 100
+    operator-only-creation: false
+    registration:
+        enabled: false
+    list-delay: 0s
+
+# No operators — the bridge uses a regular user account
+opers: {}
+
+logging:
+    -
+        method: stderr
+        type: "* -userinput -useroutput"
+        level: info
+
+debug:
+    recover-from-errors: true
+
+lock-file: "ircd.lock"
+
+datastore:
+    path: ircd.db
+    autoupgrade: true
+
+languages:
+    enabled: true
+    default: en
+    path: languages
+
+limits:
+    nicklen: 32
+    identlen: 20
+    channellen: 64
+
+fakelag:
+    enabled: false
+
+history:
+    enabled: true
+    channel-length: 2048
+    client-length: 256
+    autoreplay-on-join: 0
+    chathistory-maxmessages: 1000
+    znc-maxmessages: 2048
+    restrictions:
+        expire-time: 1w
+        query-cutoff: 'none'
