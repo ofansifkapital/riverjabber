@@ -8,10 +8,89 @@ Create the directories:
 #+header: :results output verbatim
 #+header: :exports both
 #+begin_src shell
-mkdir --verbose --parents ~/.config/prosody ~/.local/share/prosody ~/.config/systemd/user
+mkdir --verbose --parents ~/.config/prosody ~/.config/prosody/certs ~/.local/share/prosody ~/.config/systemd/user ~/.local/share/riverjabber
 #+end_src
 
 #+RESULTS: codeblock-shell-88e5
-: mkdir: created directory '/home/user/.config/prosody'
-: mkdir: created directory '/home/user/.local/share/prosody'
+: mkdir: created directory '/home/user/.config/prosody/certs'
+: mkdir: created directory '/home/user/.local/share/riverjabber'
 
+Enable the prosody service:
+
+#+prev: 88e5
+#+name: codeblock-shell-0a1e
+#+header: :prologue "exec 2>&1"
+#+header: :results output verbatim
+#+header: :exports both
+#+begin_src shell
+systemctl --user daemon-reload
+systemctl --user enable --now prosody.service
+systemctl --user status --no-pager -l prosody.service
+#+end_src
+
+#+RESULTS: codeblock-shell-0a1e
+#+begin_example
+Created symlink '/home/user/.config/systemd/user/default.target.wants/prosody.service' → '/home/user/.config/systemd/user/prosody.service'.
+● prosody.service - Prosody XMPP Server (Freenet River Bridge)
+     Loaded: loaded (/home/user/.config/systemd/user/prosody.service; enabled; preset: enabled)
+     Active: active (running) since Fri 2026-05-29 18:48:19 +03; 29ms ago
+ Invocation: 2c357bcc376f4f20a42644a0471faa68
+   Main PID: 6275 ((prosody))
+      Tasks: 1 (limit: 7680)
+     Memory: 1.7M (peak: 1.7M)
+        CPU: 7ms
+     CGroup: /user.slice/user-1000.slice/user@1000.service/app.slice/prosody.service
+             └─6275 "(prosody)"
+
+May 29 18:48:19 pseud-kode-ksec18 systemd[1130]: Started prosody.service - Prosody XMPP Server (Freenet River Bridge).
+#+end_example
+
+Create a user on the locally-running prosody server:
+
+#+prev: 0a1e
+#+name: codeblock-shell-7d9f
+#+header: :prologue "exec 2>&1"
+#+header: :var the_password="x"
+#+header: :results output verbatim
+#+header: :exports both
+#+begin_src shell
+prosodyctl --verbose --config ~/.config/prosody/prosody.cfg.lua register riverjabber-tester localhost "${the_password}"
+#+end_src
+
+#+RESULTS: codeblock-shell-7d9f
+#+begin_example
+startup             warn	Configuration warning: /home/user/.config/prosody/prosody.cfg.lua:3: direct usage of the Lua API is deprecated - replace `os` with `Lua.os`
+startup             warn	Configuration warning: /home/user/.config/prosody/prosody.cfg.lua:4: direct usage of the Lua API is deprecated - replace `os` with `Lua.os`
+certmanager         debug	Automatically locating certs for host client_https port 0
+certmanager         error	Error indexing certificate directory /home/user/.config/prosody/certs: cannot open /home/user/.config/prosody/certs: No such file or directory
+certmanager         debug	Searching /home/user/.config/prosody/certs for a key and certificate for client_https port 0...
+certmanager         debug	No certificate/key found for client_https port 0
+runnerZ708ZgIppiim  debug	creating new coroutine
+storagemanager      debug	map storage driver unavailable, using shim on top of keyval store.
+storagemanager      debug	Storage driver internal does not support store auth_tokens (map), falling back to shim
+usermanager         debug	Host 'localhost' now set to use user provider 'internal_hashed'
+usermanager         info	User account created: riverjabber-tester@localhost
+#+end_example
+
+Get the invite to the room:
+
+#+prev: 7d9f
+#+name: codeblock-shell-8c0a
+#+header: :prologue "exec 2>&1"
+#+header: :var nickname="riverjabber-tester"
+#+header: :var invite_code=(with-temp-buffer (insert-file-contents "river-invite-code") (string-trim (buffer-string)))
+#+header: :results output verbatim
+#+header: :exports both
+#+begin_src shell
+riverctl --config-dir ~/.local/share/riverjabber invite accept "${invite_code}" --nickname "${nickname}"
+#+end_src
+
+#+RESULTS: codeblock-shell-8c0a
+: Accepting invitation...
+: Invitation accepted successfully!
+: Room owner key: 4uNUKFzZQCnzo4K2ecZ16cMsYEEfoaRS35z6exEsbvm4
+: Contract key: 7Z8Nf1Fx5WsGRfc1AzH23bQBXDhmQFt8FgAKGw9poWXN
+: 
+: You can now:
+:   - Send messages: riverctl message send 4uNUKFzZQCnzo4K2ecZ16cMsYEEfoaRS35z6exEsbvm4 "Hello!"
+:   - List members: riverctl member list 4uNUKFzZQCnzo4K2ecZ16cMsYEEfoaRS35z6exEsbvm4
