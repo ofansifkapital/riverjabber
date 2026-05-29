@@ -1,0 +1,18 @@
+#+title: README
+
+Create the directories:
+
+#+prev: none
+#+name: codeblock-shell-88e5
+#+header: :prologue "exec 2>&1"
+#+header: :dir ~/.local/gits/riverjabber/
+#+header: :results output verbatim
+#+header: :exports both
+#+begin_src shell
+mkdir --verbose --parents ~/.config/prosody ~/.local/share/prosody ~/.config/systemd/user
+#+end_src
+
+#+RESULTS: codeblock-shell-88e5
+: mkdir: created directory '/home/user/.config/prosody'
+: mkdir: created directory '/home/user/.local/share/prosody'
+
