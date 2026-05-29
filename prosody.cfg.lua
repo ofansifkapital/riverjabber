@@ -1,7 +1,7 @@
 -- ~/.config/prosody/prosody.cfg.lua
 daemonize = false
-data_path = os.getenv("HOME") .. "/.local/share/prosody"
-pidfile = os.getenv("HOME") .. "/.local/share/prosody/prosody.pid"
+data_path = Lua.os.getenv("HOME") .. "/.local/share/prosody"
+pidfile = Lua.os.getenv("HOME") .. "/.local/share/prosody/prosody.pid"
 
 -- Log directly to standard output so `journalctl --user -u prosody` catches it
 log = {
