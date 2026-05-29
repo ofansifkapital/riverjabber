@@ -63,7 +63,7 @@ class RiverComponent(slixmpp.ComponentXMPP):
 
                     self.send_message(
                         mto=self.my_jid,
-                        mfrom=f"{self.room_address}@river.localhost",
+                        mfrom=f"{self.room_address}@riverjabber.localhost",
                         mbody=f"[{display_name}]: {content}",
                         mtype='chat'
                     )
@@ -78,7 +78,7 @@ class RiverComponent(slixmpp.ComponentXMPP):
 
 if __name__ == '__main__':
     # Component Configuration
-    COMPONENT_JID = "river.localhost"
+    COMPONENT_JID = "riverjabber.localhost"
     SHARED_SECRET = "your_prosody_secret"
     PROSODY_HOST = "127.0.0.1"
     PROSODY_PORT = 5347
