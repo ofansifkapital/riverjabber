@@ -162,7 +162,12 @@ Run the =riverjabber.py= script:
 #+header: :results output verbatim
 #+header: :exports both
 #+begin_src shell
-python3 riverjabber.py
+PYTHONPATH=. .venv/bin/slidge --legacy-module riverjabber \
+	     --jid riverjabber.localhost \
+	     --secret component_secret \
+	     --server 127.0.0.1 \
+	     --port 5347 \
+	     --home-dir ./slidge_data
 #+end_src
 
 Start your XMPP client, and log in as your [[codeblock-shell-7d9f][newly created user]] on the
