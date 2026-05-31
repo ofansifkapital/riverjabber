@@ -1,44 +1,119 @@
+import os
 import asyncio
 import json
-import subprocess
-import os
-import slixmpp
+import logging
+from slidge import BaseGateway, BaseSession
+from slidge.group import LegacyMUC, LegacyParticipant
+from slidge.group.bookmarks import LegacyBookmarks
+from slidge.command import Command, CommandAccess
+
+log = logging.getLogger(__name__)
 
 
-class RiverComponent(slixmpp.ComponentXMPP):
-    def __init__(self, jid, secret, host, port, my_jid, room_address, config_dir, room_human_name, my_river_nickname):
-        super().__init__(jid, secret, host, port)
-        self.my_jid = my_jid
-        self.room_address = room_address
-        self.config_dir = os.path.expanduser(config_dir)
-        self.my_river_nickname = my_river_nickname
+# --- HELPER FUNCTION ---
+async def get_real_owner_key(lowercase_key):
+    """Recovers the case-sensitive Freenet key from the lowercased XMPP address"""
+    config_dir = os.path.expanduser("~/.local/share/riverjabber")
+    proc = await asyncio.create_subprocess_exec(
+        "riverctl", "--config-dir", config_dir, "room", "list",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE
+    )
+    stdout, _ = await proc.communicate()
 
-        self.room_jid = f"{room_human_name}.{self.room_address}@{jid}"
+    for line in stdout.decode().split('\n'):
+        line = line.strip()
+        if line.startswith("Owner key:"):
+            real_key = line.split("Owner key:")[1].strip()
+            if real_key.lower() == lowercase_key.lower():
+                return real_key
+    return lowercase_key
 
-        self.add_event_handler("session_start", self.start)
-        self.add_event_handler("message", self.handle_xmpp_message)
 
-    async def start(self, event):
-        asyncio.create_task(self.stream_from_river())
+# --- PHASE 2: MUC & PUPPETEERING ---
 
-    def handle_xmpp_message(self, msg):
-        """Outgoing: Gajim -> Component -> riverctl send"""
-        if msg['type'] in ('chat', 'normal') and msg['body']:
-            subprocess.run([
-                "riverctl",
-                "--config-dir", self.config_dir,
-                "message", "send",
-                self.room_address, msg['body'],
-                "--format", "json"
-            ])
+class RiverBookmarks(LegacyBookmarks):
+    async def fill(self):
+        """Fetches joined rooms on login so Gajim knows they exist"""
+        config_dir = os.path.expanduser("~/.local/share/riverjabber")
+        proc = await asyncio.create_subprocess_exec(
+            "riverctl", "--config-dir", config_dir, "room", "list",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE
+        )
+        stdout, _ = await proc.communicate()
+
+        for line in stdout.decode().split('\n'):
+            line = line.strip()
+            if line.startswith("Owner key:"):
+                real_key = line.split("Owner key:")[1].strip()
+                muc = await self.by_legacy_id(real_key.lower())
+                muc.name = f"Freenet ({real_key[:8]})"
+
+                # SLIDGE RULE #1: Do NOT start listeners here!
+                # Let Gajim initiate the connection when the user opens the chat.
+
+
+class RiverSession(BaseSession):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.bookmarks = RiverBookmarks(self)
+
+    async def login(self, psw=None):
+        return "Connected to River Gateway successfully!"
+
+    async def on_text(self, chat, text, *args, **kwargs):
+        """Outgoing: Gajim -> River Gateway -> riverctl send"""
+        config_dir = os.path.expanduser("~/.local/share/riverjabber")
+        real_key = await get_real_owner_key(chat.legacy_id)
+
+        proc = await asyncio.create_subprocess_exec(
+            "riverctl", "--config-dir", config_dir,
+            "message", "send", real_key, text, "--format", "json",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE
+        )
+        stdout, stderr = await proc.communicate()
+
+        if proc.returncode != 0:
+            log.error(f"Failed to send message: {stderr.decode()}")
+            raise Exception(f"River failed to send: {stderr.decode().strip()}")
+
+
+class RiverParticipant(LegacyParticipant):
+    pass
+
+
+class RiverMUC(LegacyMUC):
+    async def update_info(self):
+        real_key = await get_real_owner_key(self.legacy_id)
+        self.name = f"Freenet ({real_key[:8]})"
+
+    async def fill_participants(self):
+        """
+        SLIDGE RULE #2: This MUST be an AsyncIterator that yields LegacyParticipants.
+        This method is called by the framework the exact moment Gajim requests to join the room.
+        """
+        # Start the background task listening for new messages
+        if not hasattr(self, 'stream_task'):
+            self.stream_task = asyncio.create_task(self.stream_from_river())
+
+        # Slidge requires this method to yield at least one participant to satisfy its MUC engine,
+        # but Freenet doesn't give us a roster list. So, we yield nothing and exit gracefully.
+        if False:
+            yield
 
     async def stream_from_river(self):
-        """Incoming: riverctl stream -> Component -> Gajim"""
+        """Incoming: riverctl stream -> RiverMUC -> Gajim"""
+        config_dir = os.path.expanduser("~/.local/share/riverjabber")
+        real_key = await get_real_owner_key(self.legacy_id)
+
+        log.info(f"Started Freenet stream listener for room: {real_key}")
+
         while True:
             proc = await asyncio.create_subprocess_exec(
-                "riverctl",
-                "--config-dir", self.config_dir,
-                "message", "stream", self.room_address,
+                "riverctl", "--config-dir", config_dir,
+                "message", "stream", real_key,
                 "--subscribe", "--format", "json",
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL
@@ -50,58 +125,109 @@ class RiverComponent(slixmpp.ComponentXMPP):
                     break
 
                 try:
-                    data = json.loads(line.decode().strip())
+                    raw_json = line.decode().strip()
+                    log.info(f"Incoming River JSON: {raw_json}")
 
+                    data = json.loads(raw_json)
                     author_key = data.get('author', 'Unknown')
                     nickname = data.get('nickname')
                     content = data.get('content', '')
 
-                    if nickname == self.my_river_nickname:
+                    # Stop the echo
+                    if nickname == "riverjabber-tester":
                         continue
 
                     short_hash = author_key[:8]
                     display_name = f"{nickname}.{short_hash}" if nickname else short_hash
 
-                    self.send_message(
-                        mto=self.my_jid,
-                        mfrom=self.room_jid,
-                        mbody=f"[{display_name}]: {content}",
-                        mtype='chat'
-                    )
+                    # SLIDGE RULE #3: Use the native caching system to fetch the user safely
+                    part = await self.get_participant_by_legacy_id(author_key)
 
-                except json.JSONDecodeError:
+                    # Track users we have successfully introduced to Gajim
+                    if not hasattr(self, '_announced_users'):
+                        self._announced_users = set()
+
+                    # Fix the "is now known as" UI bug
+                    if part.nickname != display_name:
+                        part.nickname = display_name
+
+                        # Only broadcast a "nickname change" if Gajim has already met them!
+                        if author_key in self._announced_users:
+                            await self.update_participant(part)
+
+                    self._announced_users.add(author_key)
+
+                    # SLIDGE RULE #4: Deliver the message via the official MUC router
+                    part.send_text(content)
+
+                except Exception as e:
+                    log.error(f"Stream decode error: {e}")
                     continue
 
+            log.warning("Riverctl stream ended. Reconnecting in 3 seconds...")
             await asyncio.sleep(3)
 
 
-if __name__ == '__main__':
-    # XMPP Component Configuration
-    COMPONENT_JID = "riverjabber.localhost"
-    SHARED_SECRET = "component_secret"
-    PROSODY_HOST = "127.0.0.1"
-    PROSODY_PORT = 5347
+# --- PHASE 1: THE GATEWAY ---
 
-    # Routing Variables
-    MY_XMPP_JID = "riverjabber-tester@localhost"
-    FREENET_ROOM_OWNER_KEY = "4uNUKFzZQCnzo4K2ecZ16cMsYEEfoaRS35z6exEsbvm4"
-    RIVER_CONFIG_DIR = "~/.local/share/riverjabber"
+class RiverGateway(BaseGateway):
+    COMPONENT_NAME = "River/Freenet Bridge"
+    COMPONENT_TYPE = "river"
+    GROUPS = True
 
-    # --- NEW VARIABLES ---
-    ROOM_HUMAN_NAME = "freenet_official"
-    MY_RIVER_NICKNAME = "riverjabber-tester"
+    REGISTRATION_INSTRUCTIONS = "Click Register to link your account."
+    REGISTRATION_FIELDS = []
 
-    xmpp = RiverComponent(
-        COMPONENT_JID,
-        SHARED_SECRET,
-        PROSODY_HOST,
-        PROSODY_PORT,
-        MY_XMPP_JID,
-        FREENET_ROOM_OWNER_KEY,
-        RIVER_CONFIG_DIR,
-        ROOM_HUMAN_NAME,
-        MY_RIVER_NICKNAME
-    )
+    SESSION_CLASS = RiverSession
+    ROOM_CLASS = RiverMUC
+    PARTICIPANT_CLASS = RiverParticipant
 
-    xmpp.connect()
-    xmpp.loop.run_forever()
+    async def validate(self, user_jid, registration_form):
+        return {}
+
+
+class CmdJoin(Command):
+    NAME = "Join"
+    HELP = "Join a River room. Usage: join <invite_code>"
+    NODE = "river_join"
+    CHAT_COMMAND = "join"
+    ACCESS = CommandAccess.USER
+
+    async def run(self, session, ifrom, *args, **kwargs):
+        invite_code = args[0] if args else ""
+        if not invite_code:
+            return "Usage: join <invite_code>"
+
+        config_dir = os.path.expanduser("~/.local/share/riverjabber")
+        proc = await asyncio.create_subprocess_exec(
+            "riverctl", "--config-dir", config_dir,
+            "invite", "accept", invite_code, "--nickname", "riverjabber-tester",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE
+        )
+        stdout, stderr = await proc.communicate()
+
+        if proc.returncode == 0:
+            return f"✅ Success!\n{stdout.decode().strip()}"
+        return f"❌ Failed:\n{stderr.decode().strip()}"
+
+
+class CmdRooms(Command):
+    NAME = "Rooms"
+    HELP = "List all joined River rooms. Usage: rooms"
+    NODE = "river_rooms"
+    CHAT_COMMAND = "rooms"
+    ACCESS = CommandAccess.USER
+
+    async def run(self, session, ifrom, *args, **kwargs):
+        config_dir = os.path.expanduser("~/.local/share/riverjabber")
+        proc = await asyncio.create_subprocess_exec(
+            "riverctl", "--config-dir", config_dir, "room", "list",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE
+        )
+        stdout, stderr = await proc.communicate()
+
+        if proc.returncode == 0:
+            return stdout.decode().strip()
+        return "Error fetching rooms."
