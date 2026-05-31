@@ -1,23 +1,57 @@
 #+title: README
 
-Create the directories:
+* Installation
+:PROPERTIES:
+:CUSTOM_ID: installation
+:END:
+
+Install debian packages:
 
 #+prev: none
+#+name: codeblock-shell-0d08
+#+header: :prologue "exec 2>&1"
+#+header: :results output verbatim
+#+header: :exports both
+#+header: :eval never
+#+begin_src shell
+sudo apt install prosody/trixie-backports python3-venv -y
+#+end_src
+
+Create the directories:
+
+#+prev: 0d08
 #+name: codeblock-shell-88e5
 #+header: :prologue "exec 2>&1"
 #+header: :results output verbatim
 #+header: :exports both
 #+begin_src shell
-mkdir --verbose --parents ~/.config/prosody ~/.config/prosody/certs ~/.local/share/prosody ~/.config/systemd/user ~/.local/share/riverjabber
+mkdir --verbose --parents \
+      ~/.config/prosody \
+      ~/.config/prosody/certs \
+      ~/.local/share/prosody \
+      ~/.config/systemd/user \
+      ~/.local/share/riverjabber
 #+end_src
 
 #+RESULTS: codeblock-shell-88e5
 : mkdir: created directory '/home/user/.config/prosody/certs'
 : mkdir: created directory '/home/user/.local/share/riverjabber'
 
-Enable the prosody service:
+Move in the prosody service and config files:
 
 #+prev: 88e5
+#+name: codeblock-shell-0b7c
+#+header: :prologue "exec 2>&1"
+#+header: :results output verbatim
+#+header: :exports both
+#+begin_src shell
+cp --verbose prosody.cfg.lua ~/.config/prosody/
+cp --verbose prosody.service ~/.config/systemd/user/
+#+end_src
+
+Enable the prosody service:
+
+#+prev: 0b7c
 #+name: codeblock-shell-0a1e
 #+header: :prologue "exec 2>&1"
 #+header: :results output verbatim
@@ -72,7 +106,16 @@ usermanager         debug	Host 'localhost' now set to use user provider 'interna
 usermanager         info	User account created: riverjabber-tester@localhost
 #+end_example
 
-Get the invite to the room:
+Get the invite to the room from https://freenet.org/quickstart/.
+Scroll down.  Click on "Get Invite Code".  Open the hidden drawer by
+clicking on /"Using =riverctl=? Copy invite code"/ segment.  Copy your
+code and save it into the file you create, "river-invite-code".  Then
+using ~riverctl~, join in the River chat room for Freenet.  This step
+assumes that you've:
+1. locally running freenet daemon
+2. compiled and placed the ~riverctl~ binary to =~/.local/bin/=
+   directory
+3. Your =${PATH}= includes the =~/.local/bin/= directory
 
 #+prev: 7d9f
 #+name: codeblock-shell-8c0a
@@ -94,3 +137,31 @@ riverctl --config-dir ~/.local/share/riverjabber invite accept "${invite_code}" 
 : You can now:
 :   - Send messages: riverctl message send 4uNUKFzZQCnzo4K2ecZ16cMsYEEfoaRS35z6exEsbvm4 "Hello!"
 :   - List members: riverctl member list 4uNUKFzZQCnzo4K2ecZ16cMsYEEfoaRS35z6exEsbvm4
+
+Create a python virtual environment, and install slidge:
+
+#+prev: 7d9f
+#+name: codeblock-shell-8c0a
+#+header: :prologue "exec 2>&1"
+#+header: :results output verbatim
+#+header: :exports both
+#+begin_src shell
+python3 -m venv .venv
+source .venv/bin/activate
+.venv/bin/pip install slidge
+#+end_src
+
+Run the =riverjabber.py= script:
+
+#+prev: 8c0a
+#+name: codeblock-shell-ba7e
+#+header: :prologue "exec 2>&1"
+#+header: :results output verbatim
+#+header: :exports both
+#+begin_src shell
+python3 riverjabber.py
+#+end_src
+
+Start your XMPP client, and log in as your [[codeblock-shell-7d9f][newly created user]] on the
+local ~prosody~ server.  Message the gateway.  Register yourself with
+the gateway.
