@@ -1,9 +1,7 @@
 # ~/.config/systemd/user/prosody.service
 [Unit]
 Description=Prosody XMPP Server (Freenet River Bridge)
-After=network.target freenet.service
-BindsTo=freenet.service
-PartOf=freenet.service
+After=network.target
 
 [Service]
 Type=simple
