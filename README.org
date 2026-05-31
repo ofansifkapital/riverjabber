@@ -49,6 +49,10 @@ cp --verbose prosody.cfg.lua ~/.config/prosody/
 cp --verbose prosody.service ~/.config/systemd/user/
 #+end_src
 
+#+RESULTS: codeblock-shell-0b7c
+: 'prosody.cfg.lua' -> '/home/user/.config/prosody/prosody.cfg.lua'
+: 'prosody.service' -> '/home/user/.config/systemd/user/prosody.service'
+
 Enable the prosody service:
 
 #+prev: 0b7c
@@ -64,19 +68,18 @@ systemctl --user status --no-pager -l prosody.service
 
 #+RESULTS: codeblock-shell-0a1e
 #+begin_example
-Created symlink '/home/user/.config/systemd/user/default.target.wants/prosody.service' → '/home/user/.config/systemd/user/prosody.service'.
 ● prosody.service - Prosody XMPP Server (Freenet River Bridge)
      Loaded: loaded (/home/user/.config/systemd/user/prosody.service; enabled; preset: enabled)
-     Active: active (running) since Fri 2026-05-29 18:48:19 +03; 29ms ago
- Invocation: 2c357bcc376f4f20a42644a0471faa68
-   Main PID: 6275 ((prosody))
+     Active: active (running) since Sun 2026-05-31 18:42:11 UTC; 25ms ago
+ Invocation: f5183baac1a34a60a38b5bbaf1c21e2e
+   Main PID: 12696 ((prosody))
       Tasks: 1 (limit: 7680)
      Memory: 1.7M (peak: 1.7M)
-        CPU: 7ms
+        CPU: 12ms
      CGroup: /user.slice/user-1000.slice/user@1000.service/app.slice/prosody.service
-             └─6275 "(prosody)"
+             └─12696 "(prosody)"
 
-May 29 18:48:19 pseud-kode-ksec18 systemd[1130]: Started prosody.service - Prosody XMPP Server (Freenet River Bridge).
+May 31 18:42:11 host systemd[1270]: Started prosody.service - Prosody XMPP Server (Freenet River Bridge).
 #+end_example
 
 Create a user on the locally-running prosody server:
