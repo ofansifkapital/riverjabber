@@ -95,7 +95,11 @@ form (using slidge's built-in FormSession mechanism) asking for:
 
   1. The River invite code
   2. The desired River nickname for this room (optional; defaults
-     to something reasonable)
+     to "Anonymous" if omitted)
+
+The CmdJoin command uses slidge's interactive FormSession mechanism.
+One-shot syntax (e.g., "join <invite-code> <nickname>" as a single
+message) is not supported — the gateway always prompts for each field.
 
 The gateway processes the invite via riverctl invite accept, then
 joins the room.  The nickname is stored per-room in the slidge
@@ -124,15 +128,27 @@ This is a pragmatic choice: there is no River-side authority to
 delegate to, and the user should never be restricted by their own
 gateway.
 
-** D4: Room leave triggers riverctl room leave + stream task cleanup
-When the user leaves a MUC in their XMPP client (presence_unavailable
-for the room), riverjabber calls riverctl room leave <owner_key> on
-the River side to formally leave the River chat.  Additionally, the
-background stream listener task (stream_from_river) is cancelled,
-preventing stale connections from accumulating.
+** D4: Room leave is explicit via leave-group command only
+Leaving a River room is an explicit action.  The user sends
+"leave-group" to the gateway chat, which triggers slidge's built-in
+LeaveGroup command.  This command:
 
-rctl room leave <ROOM_ID> is confirmed to be supported by riverctl
-(v0.1.x+).  See: ~/.local/bin/riverctl room leave --help
+  1. Shows a form listing all joined rooms for the user to pick from
+  2. Asks for confirmation
+  3. Calls session.on_leave_group(legacy_id)
+
+The on_leave_group hook in RiverSession does:
+
+  - Calls riverctl room leave <owner_key> on the River side
+  - Cancels the background stream_from_river() listener task
+  - Removes the room from slidge's bookmarks
+
+Closing the MUC tab in the XMPP client does NOT trigger a room leave.
+This is a deliberate choice: the MUC tab may be closed accidentally,
+and room state (stream listener, bookmark) should persist until the
+user explicitly leaves via the gateway command.
+
+See: ~/.local/bin/riverctl room leave --help
 
 ** D5: The gateway's own nickname must never be hardcoded
 The River nickname used for joining rooms and for echo suppression
@@ -232,12 +248,12 @@ because River broadcasts messages to all subscribers.  The gateway
 must suppress these.  The current strategy:
 
   - Compare the nickname on the incoming River message against the
-    nickname stored for this room
+    nickname stored for this room (Room.user_nick)
   - If they match, discard the message silently
 
 This is simpler and more reliable than maintaining a recent-send set
 (as the old slixmpp implementation did), but it requires the nickname
-to be configured correctly before the join command is issued.
+to be configured before the join command is issued.
 
 ** Participant lifecycle in fill_participants()
 Slidge's LegacyMUC.fill_participants() is called when the user's
@@ -297,8 +313,10 @@ See D9 in Design Decisions for rationale.
     - Override on_leave_group() in RiverSession
     - Call riverctl room leave
     - Cancel stream_from_river() task
-[ ] Maybe: Add CmdLeave command (or reuse built-in leave-group)
-    - The built-in LeaveGroup command may already work; needs testing
+[ ] Confirm: Built-in LeaveGroup command works as-is with on_leave_group()
+    - Slidge ships a LeaveGroup command that lists rooms and prompts
+      confirmation before calling session.on_leave_group(legacy_id)
+    - Our implementation of on_leave_group() is all that's needed
 [ ] Maybe: Add systemd unit for riverjabber.py
     - After data directory decision is finalized
 [ ] Maybe: Attachment bridging (XEP-0367)
