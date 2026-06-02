@@ -95,7 +95,8 @@ form (using slidge's built-in FormSession mechanism) asking for:
 
   1. The River invite code
   2. The desired River nickname for this room (optional; defaults
-     to "Anonymous" if omitted)
+     to "Anonymous_" + a random 4-char hex string, e.g.,
+     "Anonymous_X7k9", generated fresh per room join)
 
 The CmdJoin command uses slidge's interactive FormSession mechanism.
 One-shot syntax (e.g., "join <invite-code> <nickname>" as a single
@@ -257,12 +258,16 @@ avoid collisions:
 
   2. The nickname is stored in Room.user_nick in the slidge DB.
 
-  3. In stream_from_river(), compare the incoming message's raw
-     nickname field against Room.user_nick.  If they match, suppress.
+  3. In stream_from_river(), compute:
+       my_full_display = f"{self.user_nick}.{self._my_member_id}"
+       display_name = f"{nickname}.{author_key[:8]}"
+     If display_name == my_full_display, suppress the message.
 
-     Since the default nickname is unique per-room, there is no risk
-     of suppressing another participant's messages.  If the user sets
-     a custom nickname, they accept the small risk of collision.
+     Since the default nickname is unique per-room and we learn our
+     own member_id from the member list at join time, this is precise:
+     even if another participant copies our nickname after we join,
+     their author_key[:8] is different, so their messages will not
+     be suppressed.
 
 ** Participant lifecycle in fill_participants()
 Slidge's LegacyMUC.fill_participants() is called when the user's
