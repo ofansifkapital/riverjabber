@@ -16,7 +16,7 @@ service.  The gateway operator is the sole user of the bridge.
 
 * Architecture
 
-:        ┌──────────────────────────────────────────────────┐
+:        ┌───────────────────────────────────────────────────┐
 :        │                  Local Machine                    │
 :        │                                                   │
 :  ┌─────▼──────┐    ┌──────────────────┐    ┌───────────┐   │
@@ -26,10 +26,10 @@ service.  The gateway operator is the sole user of the bridge.
 :  └────────────┘    └──────────────────┘    └─────┬─────┘   │
 :                                                  │         │
 :                                           ┌──────▼──────┐  │
-:                                           │  XMPP Client │  │
-:                                           │  (Gajim, etc)│  │
+:                                           │ XMPP Client │  │
+:                                           │ (Gajim, etc)│  │
 :                                           └─────────────┘  │
-:        └──────────────────────────────────────────────────┘
+:         └──────────────────────────────────────────────────┘
 
 Data flow:
   River → riverctl message stream → riverjabber.py → slixmpp → Prosody → Gajim
