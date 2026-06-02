@@ -174,7 +174,14 @@ class RiverMUC(LegacyMUC):
                         if display_name == my_full:
                             continue
                     else:
-                        # Fallback mode: compare raw nickname only
+                        # Fallback mode: compare raw nickname only; log once per room
+                        if not hasattr(self, '_echo_fallback_logged'):
+                            log.warning(
+                                "Echo suppression in fallback mode for room %s "
+                                "(no _my_member_id available); comparing raw nickname only",
+                                self.legacy_id
+                            )
+                            self._echo_fallback_logged = True
                         if nickname == self.user_nick:
                             continue
 
