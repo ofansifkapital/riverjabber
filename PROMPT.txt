@@ -321,7 +321,7 @@ See D9 in Design Decisions for rationale.
     - Venv lives at ~/.local/share/riverjabber/venv/
     - No PYTHONPATH= needed; slidge finds riverjabber as installed package
 [ ] Fix: Remove hardcoded "riverjabber-tester" nickname
-    - Use slidge's interactive FormSession in CmdJoin to prompt for
+    - Use slidge's interactive Form in CmdJoin to prompt for
       nickname per-room instead of hardcoding it
     - Store nickname per-room in Room.user_nick
     - At join time, after invite accept, run:
@@ -356,15 +356,22 @@ This section describes what the next AI Agent should do to implement
 the pending code changes.  The work is ordered by dependency — each
 step builds on the previous one.
 
-** Step 1: Rewrite CmdJoin with interactive FormSession
+** Step 1: Rewrite CmdJoin with interactive Form (not FormSession)
 
 The current CmdJoin.run() accepts a one-shot invite code string.
-Replace it with an interactive FormSession-based flow.
+Replace it with an interactive Form-based flow.
+
+NOTE: The design doc originally referred to this as "FormSession", but
+after verifying against the actual slidge codebase, the correct class
+is Form from slidge.command (v0.3.11).  FormSession was a working name
+before the author checked the slidge API.  The section heading above
+uses the correct name; all references in this file have been updated to
+use Form instead of FormSession.
 
 Required imports:
-  from slidge.command import Command, CommandAccess, FormSession, FormField, FormValues
+  from slidge.command import Command, CommandAccess, Form, FormField
 
-The FormSession should have two fields:
+The Form should have two fields:
   1. "invite_code" (type="text-single", label="Invite code", required=True)
   2. "nickname" (type="text-single", label="Desired nickname",
      required=False, value=default_nickname)
@@ -393,7 +400,7 @@ The form handler (the function called after the user submits the form) does:
 
 The CmdJoin class should also accept args[0] and args[1] as invite code
 and nickname for backwards compatibility with the test flow.  But the
-preferred path is the FormSession.
+preferred path is the Form.
 
 ** Step 2: Update CmdRooms
 
