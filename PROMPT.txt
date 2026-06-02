@@ -159,6 +159,25 @@ This means:
   - The gateway can be developed/debugged without restarting Prosody
   - A systemd unit (not yet created) can manage the gateway lifecycle
 
+** D9: Separate data directories for riverctl and slidge
+We keep two sibling directories under ~/.local/share/riverjabber/:
+
+  ~/.local/share/riverjabber/
+      ├── rooms.json          ← riverctl's room database (riverctl --config-dir)
+      └── slidge/
+          ├── slidge.sqlite   ← slidge's state (registrations, rooms, participants)
+          ├── bob_store/      ← cached file attachments
+          └── slidge_avatars_v3/  ← cached avatar images
+
+Separation avoids accidentally mixing slidge's files with riverctl's
+rooms.json.  The slidge --home-dir is set to
+~/.local/share/riverjabber/slidge, and riverctl --config-dir is set to
+~/.local/share/riverjabber.
+
+The slidge.sqlite database is the most critical file: it contains user
+registrations, room mappings, participant state, and MAM archive.  It
+should be backed up alongside rooms.json.
+
 * Implementation Notes
 
 ** Echo suppression strategy
@@ -200,10 +219,17 @@ bookmark setup.  A future optimization would be to store the
 case-sensitive key alongside the lowercased version in the slidge DB
 at join time, avoiding the subprocess call.
 
-** Config directory
-All River state (rooms, keys, signing identities) is stored in
-~/.local/share/riverjabber.  This directory is created during
-installation and passed to riverctl via --config-dir.
+** Data directories
+River state and gateway state live in two sibling directories under
+~/.local/share/riverjabber:
+
+  ~/.local/share/riverjabber/
+      ├── rooms.json          ← riverctl's room database
+      └── slidge/             ← slidge's gateway database and caches
+
+riverctl --config-dir points to ~/.local/share/riverjabber directly.
+The slidge --home-dir points to ~/.local/share/riverjabber/slidge.
+See D9 in Design Decisions for rationale.
 
 * Roadmap (near-term)
 

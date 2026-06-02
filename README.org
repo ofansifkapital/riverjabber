@@ -87,7 +87,7 @@ PYTHONPATH=. .venv/bin/slidge \
   --secret component_secret \
   --server 127.0.0.1 \
   --port 5347 \
-  --home-dir ./slidge_data
+  --home-dir ~/.local/share/riverjabber/slidge
 #+end_src
 
 ** Connect your XMPP client
