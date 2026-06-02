@@ -187,21 +187,11 @@ class RiverMUC(LegacyMUC):
 
                     # Handle system messages (join/leave) before participant lookup
                     # to avoid DB crashes from duplicate participant inserts.
+                    # Use the system participant (room itself) to avoid DB lookups.
                     if content in ("joined the room", "left the room"):
-                        event_type = content.replace(" the room", "")
                         display_name = f"{nickname}.{author_key[:8]}"
                         msg = f"{display_name}: {content}"
-                        # Find or create participant, send system text
-                        try:
-                            part = await self.get_participant_by_legacy_id(author_key)
-                            if part.nickname != display_name:
-                                part.nickname = display_name
-                            part.send_text(msg)
-                        except Exception as e:
-                            log.warning(
-                                "Could not relay system message '%s' for %s: %s",
-                                content, display_name, e
-                            )
+                        self.get_system_participant().send_text(msg)
                         continue
 
                     short_hash = author_key[:8]
