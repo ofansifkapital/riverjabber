@@ -247,26 +247,22 @@ send) will eventually arrive back through riverctl message stream
 because River broadcasts messages to all subscribers.  The gateway
 must suppress these.
 
-The strategy uses the full display name (nickname + member_id hash)
-to identify the user's own messages precisely:
+The strategy is nickname-based, with a unique default nickname to
+avoid collisions:
 
-  1. At join time (CmdJoin), after accepting the invite, the gateway
-     calls:
-       riverctl member list <owner_key> --format json
-     to get the room's member list.  Our own entry is identified by
-     matching the nickname we just registered.  The member_id (8-char
-     hash, e.g., "CKJCHALH") is stored as an attribute on the
-     RiverMUC instance (self._my_member_id).
+  1. At join time (CmdJoin), if the user does not provide a nickname,
+     the gateway generates a unique one: "Anonymous_" + a random 4-char
+     hex string (e.g., "Anonymous_X7k9").  This is generated fresh for
+     each room join, making collisions practically impossible.
 
-  2. When a message arrives in stream_from_river(), compute:
-       my_full_display = f"{self.user_nick}.{self._my_member_id}"
-       display_name = f"{nickname}.{author_key[:8]}"
+  2. The nickname is stored in Room.user_nick in the slidge DB.
 
-  3. If display_name == my_full_display, suppress the message.
+  3. In stream_from_river(), compare the incoming message's raw
+     nickname field against Room.user_nick.  If they match, suppress.
 
-This is precise: no false positives (other users with the same
-nickname have different member_id hashes) and no false negatives
-(our own messages always have our member_id hash).
+     Since the default nickname is unique per-room, there is no risk
+     of suppressing another participant's messages.  If the user sets
+     a custom nickname, they accept the small risk of collision.
 
 ** Participant lifecycle in fill_participants()
 Slidge's LegacyMUC.fill_participants() is called when the user's
