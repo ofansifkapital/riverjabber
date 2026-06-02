@@ -494,14 +494,72 @@ No custom CmdLeave class is needed — slidge's built-in LeaveGroup
 command handles the UI (room selection form + confirmation) and
 calls session.on_leave_group(legacy_id).
 
-** Step 6: Verify all changes
+** Step 6: Verify all changes  [DONE — v0.1.0 release test results]
 
-1. Install the package: pip install -e /path/to/riverjabber/repo
-2. Start the gateway: ~/.local/share/riverjabber/venv/bin/slidge --legacy-module riverjabber ...
-3. Test the flow:
-   - Register with the gateway in your XMPP client
-   - Send "join" → fill in invite code and nickname → verify room appears
-   - Send a message → verify echo suppression works (no duplicate)
-   - Send "leave-group" → pick the room → verify room is left
-   - Check that fill_participants() yields the user participant
-     (Gajim should show the user as owner/moderator in the room)
+Tested on 2026-06-02 by the project owner on a live system (QubesOS,
+Freenet node running on separate qube).
+
+** Setup:
+   - riverjabber gateway installed via pip install -e . in the venv
+   - Prosody running as user service, gateway connected as XEP-0114 component
+   - XMPP client: Gajim, connecting to 127.0.0.1:5222
+   - User account: riverjabber-tester@localhost (pre-existing from riverctl)
+
+** Test steps and results:
+
+   1. Register with gateway:
+      - Discovered riverjabber.localhost via Gajim's service discovery
+      - Clicked Register → no username/password prompt → "Registration successful"
+      - Gateway replied with welcome message and "Type 'help'" prompt
+      - ✅ PASS
+
+   2. List rooms (rooms command):
+      - Sent "rooms" to gateway → listed 2 pre-existing rooms with owner keys
+      - Rooms had been joined via riverctl before gateway existed, no MUC tabs yet
+      - ✅ PASS
+
+   3. Join room via direct MUC JID (not through gateway join command):
+      - Opened chat to <owner_key>@riverjabber.localhost in Gajim
+      - Gajim joined the MUC, stream_from_river() listener started
+      - ✅ PASS
+
+   4. Send message from XMPP to River:
+      - Typed message in Gajim MUC tab → appeared in River webUI on other qube
+      - Gateway stdout showed the outgoing message echoed back via riverctl stream
+      - ✅ PASS
+
+   5. Receive message from River:
+      - Sent message from River webUI on another qube → appeared in Gajim MUC tab
+      - Gateway stdout showed the incoming JSONL parsed and forwarded
+      - ✅ PASS
+
+   6. Echo suppression:
+      - Own messages (author=CKJCHALH, nickname=riverjabber-tester) were suppressed
+      - Logged one-time warning about fallback mode (no _my_member_id set — expected,
+        because room was joined directly via MUC JID, not through gateway's join command)
+      - Fallback mode correctly suppressed echo by comparing raw nicknames
+      - Other participants' messages came through correctly
+      - ✅ PASS (fallback mode)
+
+** Known issues at v0.1.0:
+   - Rooms joined via riverctl before gateway setup don't get _my_member_id set.
+     The member_id discovery only runs inside CmdJoin._do_join(), so rooms joined
+     by opening a direct MUC chat in the XMPP client use fallback echo suppression.
+     Workaround: re-join the room via the gateway's "join" command (requires invite code).
+   - The precise member_id path (precise mode echo suppression) has not been tested
+     because no room was joined through the gateway's interactive join flow.
+   - on_leave_group has not been tested (no room was explicitly left during testing).
+   - When a River participant joins a room (type="message", content="joined the room"),
+     the gateway tries to register the participant in slidge's DB and hits a
+     UNIQUE constraint violation on (room_id, participant.occupant_id).  The
+     error does not crash the gateway (caught by stream_from_river()'s
+     except Exception handler), but the join event is not forwarded to the
+     XMPP client.
+     Root cause: The participant already exists in the DB with occupant_id
+     set to their JID-based address, but the join event triggers a second
+     INSERT attempt.  Need to handle River "joined the room" / "left the room"
+     system messages separately from regular chat messages — these should
+     translate to XMPP MUC presence stanzas (join/leave), not text messages.
+     Fix: Detect system messages (content="joined the room" / "left the room")
+     in stream_from_river() and either skip them or map them to participant
+     presence events.  This is a future feature, not a regression.
