@@ -245,15 +245,26 @@ the venv's site-packages.
 Messages originating from the local user (sent via riverctl message
 send) will eventually arrive back through riverctl message stream
 because River broadcasts messages to all subscribers.  The gateway
-must suppress these.  The current strategy:
+must suppress these.
 
-  - Compare the nickname on the incoming River message against the
-    nickname stored for this room (Room.user_nick)
-  - If they match, discard the message silently
+The strategy uses the full display name (nickname + member_id hash)
+to identify the user's own messages precisely:
 
-This is simpler and more reliable than maintaining a recent-send set
-(as the old slixmpp implementation did), but it requires the nickname
-to be configured before the join command is issued.
+  1. At join time (CmdJoin), after accepting the invite, the gateway
+     calls "riverctl member list <owner_key> --format json" to get
+     the room's member list.  Our own entry is identified by matching
+     the nickname we just registered.  The member_id (8-char hash) is
+     stored as an attribute on the RiverMUC instance (self._my_member_id).
+
+  2. When a message arrives in stream_from_river(), compute:
+       my_full_display = f"{self.user_nick}.{self._my_member_id}"
+       display_name = f"{nickname}.{author_key[:8]}"
+
+  3. If display_name == my_full_display, suppress the message.
+
+This is precise: no false positives (other users with the same
+nickname have different member_id hashes) and no false negatives
+(our own messages always have our member_id hash).
 
 ** Participant lifecycle in fill_participants()
 Slidge's LegacyMUC.fill_participants() is called when the user's
@@ -305,7 +316,12 @@ See D9 in Design Decisions for rationale.
 [ ] Fix: Remove hardcoded "riverjabber-tester" nickname
     - Use slidge's interactive FormSession in CmdJoin to prompt for
       nickname per-room instead of hardcoding it
-    - Store nickname per-room and use it for echo suppression
+    - Store nickname per-room in Room.user_nick
+    - At join time, call riverctl member list to discover our own
+      member_id (first 8 chars of our author key)
+    - Echo suppression compares display_name (nickname.member_id)
+      against our own full display name, avoiding false positives
+      when other participants share the same nickname
 [ ] Fix: Yield user participant in fill_participants() with OWNER affiliation
     - Replace "if False: yield" with proper user participant yield
     - Set MucAffiliation.OWNER and MucRole.MODERATOR
