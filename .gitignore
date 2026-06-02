@@ -1,5 +1,5 @@
 /.agent-shell/
 __pycache__/
 /river-invite-code
-/slidge_data/
+/*.egg-info/
 /.venv/

@@ -1,0 +1,10 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[project]
+name = "riverjabber"
+version = "0.1.0"
+description = "XMPP gateway for Freenet River 2.0 chat"
+requires-python = ">=3.12"
+dependencies = ["slidge"]

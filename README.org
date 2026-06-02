@@ -69,19 +69,26 @@ riverctl --config-dir ~/.local/share/riverjabber \
   --nickname "your-nickname-here"
 #+end_src
 
-** 7. Set up Python virtual environment and install slidge
+** 7. Set up Python virtual environment and install riverjabber
+
+Create the venv under the data directory (separate from the repo) and
+install riverjabber as an editable package:
 
 #+begin_src shell
-python3 -m venv .venv
-.venv/bin/pip install slidge
+python3 -m venv ~/.local/share/riverjabber/venv
+~/.local/share/riverjabber/venv/bin/pip install -e /path/to/riverjabber/repo
 #+end_src
+
+Replace ~/path/to/riverjabber/repo~ with the actual path to your
+clone of this repository.  The ~-e~ (editable) flag means changes to
+the source code take effect without reinstalling.
 
 * Usage
 
 ** Start riverjabber gateway
 
 #+begin_src shell
-PYTHONPATH=. .venv/bin/slidge \
+~/.local/share/riverjabber/venv/bin/slidge \
   --legacy-module riverjabber \
   --jid riverjabber.localhost \
   --secret component_secret \

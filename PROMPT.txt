@@ -190,6 +190,39 @@ The slidge.sqlite database is the most critical file: it contains user
 registrations, room mappings, participant state, and MAM archive.  It
 should be backed up alongside rooms.json.
 
+** D10: riverjabber is a proper Python package
+riverjabber is structured as a Python package (riverjabber/__init__.py)
+with a pyproject.toml declaring its metadata and dependencies.  This
+allows:
+
+  - pip install -e . to install it as an editable package, making the
+    slidge binary find the riverjabber module without PYTHONPATH=.
+  - Clean dependency management (slidge is declared in pyproject.toml
+    and pulled in automatically by pip)
+  - The virtual environment lives in
+    ~/.local/share/riverjabber/venv/ (outside the repo, alongside the
+    data directory), keeping the repo clean of generated files.
+
+The Python module is named "riverjabber" (matching the package name)
+and consists of:
+
+  pyproject.toml         ← package metadata and dependency declaration
+  riverjabber/
+      __init__.py         ← gateway code (was riverjabber.py)
+
+The gateway is started via slidge's built-in entry point:
+
+  ~/.local/share/riverjabber/venv/bin/slidge \
+    --legacy-module riverjabber \
+    --jid riverjabber.localhost \
+    --secret component_secret \
+    --server 127.0.0.1 \
+    --port 5347 \
+    --home-dir ~/.local/share/riverjabber/slidge
+
+No PYTHONPATH or -I flags are needed; slidge finds riverjabber via
+the venv's site-packages.
+
 * Implementation Notes
 
 ** Echo suppression strategy
@@ -249,6 +282,10 @@ See D9 in Design Decisions for rationale.
 [X] Implement CmdRooms — list joined River rooms
 [X] Write PROMPT.txt with architecture and design decisions
 [X] Update README.org for slidge-based setup
+[X] Add pyproject.toml and restructure riverjabber.py → riverjabber/__init__.py
+    - Proper Python package, pip install -e . installs it
+    - Venv lives at ~/.local/share/riverjabber/venv/
+    - No PYTHONPATH= needed; slidge finds riverjabber as installed package
 [ ] Fix: Remove hardcoded "riverjabber-tester" nickname
     - Use slidge's interactive FormSession in CmdJoin to prompt for
       nickname per-room instead of hardcoding it
