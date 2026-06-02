@@ -1,29 +1,30 @@
-#+title: README
+#+title: riverjabber — River/Freenet to XMPP Gateway
+
+riverjabber is a local XMPP gateway that bridges [[https://freenet.org/][Freenet River 2.0]]
+chat rooms to XMPP.  With it, you can participate in River chat rooms
+using any standard XMPP client (Gajim, jabber.el, etc.).
+
+The architecture:
+
+:  River (Freenet 2.0) ◄──► riverjabber (slidge) ◄──► Prosody ◄──► Your XMPP client
+
+* Prerequisites
+
+- A working Freenet node running locally (see https://freenet.org/)
+- ~riverctl~ binary in your =PATH= (typically =~/.local/bin/=)
+- An invite code for the River room you want to join
+  (get one from https://freenet.org/quickstart/)
 
 * Installation
-:PROPERTIES:
-:CUSTOM_ID: installation
-:END:
 
-Install debian packages:
+** 1. Install system packages
 
-#+prev: none
-#+name: codeblock-shell-0d08
-#+header: :prologue "exec 2>&1"
-#+header: :results output verbatim
-#+header: :exports both
-#+header: :eval never
 #+begin_src shell
 sudo apt install prosody/trixie-backports python3-venv -y
 #+end_src
 
-Create the directories:
+** 2. Create directories
 
-#+prev: 0d08
-#+name: codeblock-shell-88e5
-#+header: :prologue "exec 2>&1"
-#+header: :results output verbatim
-#+header: :exports both
 #+begin_src shell
 mkdir --verbose --parents \
       ~/.config/prosody \
@@ -33,143 +34,113 @@ mkdir --verbose --parents \
       ~/.local/share/riverjabber
 #+end_src
 
-#+RESULTS: codeblock-shell-88e5
-: mkdir: created directory '/home/user/.config/prosody/certs'
-: mkdir: created directory '/home/user/.local/share/riverjabber'
+** 3. Deploy Prosody config and service unit
 
-Move in the prosody service and config files:
-
-#+prev: 88e5
-#+name: codeblock-shell-0b7c
-#+header: :prologue "exec 2>&1"
-#+header: :results output verbatim
-#+header: :exports both
 #+begin_src shell
 cp --verbose prosody.cfg.lua ~/.config/prosody/
 cp --verbose prosody.service ~/.config/systemd/user/
 #+end_src
 
-#+RESULTS: codeblock-shell-0b7c
-: 'prosody.cfg.lua' -> '/home/user/.config/prosody/prosody.cfg.lua'
-: 'prosody.service' -> '/home/user/.config/systemd/user/prosody.service'
+** 4. Enable and start Prosody
 
-Enable the prosody service:
-
-#+prev: 0b7c
-#+name: codeblock-shell-0a1e
-#+header: :prologue "exec 2>&1"
-#+header: :results output verbatim
-#+header: :exports both
 #+begin_src shell
 systemctl --user daemon-reload
 systemctl --user enable --now prosody.service
 systemctl --user status --no-pager -l prosody.service
 #+end_src
 
-#+RESULTS: codeblock-shell-0a1e
-#+begin_example
-● prosody.service - Prosody XMPP Server (Freenet River Bridge)
-     Loaded: loaded (/home/user/.config/systemd/user/prosody.service; enabled; preset: enabled)
-     Active: active (running) since Sun 2026-05-31 18:42:11 UTC; 25ms ago
- Invocation: f5183baac1a34a60a38b5bbaf1c21e2e
-   Main PID: 12696 ((prosody))
-      Tasks: 1 (limit: 7680)
-     Memory: 1.7M (peak: 1.7M)
-        CPU: 12ms
-     CGroup: /user.slice/user-1000.slice/user@1000.service/app.slice/prosody.service
-             └─12696 "(prosody)"
+** 5. Create an XMPP user account on your local Prosody
 
-May 31 18:42:11 host systemd[1270]: Started prosody.service - Prosody XMPP Server (Freenet River Bridge).
-#+end_example
-
-Create a user on the locally-running prosody server:
-
-#+prev: 0a1e
-#+name: codeblock-shell-7d9f
-#+header: :prologue "exec 2>&1"
-#+header: :var the_password="x"
-#+header: :results output verbatim
-#+header: :exports both
 #+begin_src shell
-prosodyctl --verbose --config ~/.config/prosody/prosody.cfg.lua register riverjabber-tester localhost "${the_password}"
+prosodyctl --verbose --config ~/.config/prosody/prosody.cfg.lua \
+  register myuser localhost "your-password-here"
 #+end_src
 
-#+RESULTS: codeblock-shell-7d9f
-#+begin_example
-startup             warn	Configuration warning: /home/user/.config/prosody/prosody.cfg.lua:3: direct usage of the Lua API is deprecated - replace `os` with `Lua.os`
-startup             warn	Configuration warning: /home/user/.config/prosody/prosody.cfg.lua:4: direct usage of the Lua API is deprecated - replace `os` with `Lua.os`
-certmanager         debug	Automatically locating certs for host client_https port 0
-certmanager         error	Error indexing certificate directory /home/user/.config/prosody/certs: cannot open /home/user/.config/prosody/certs: No such file or directory
-certmanager         debug	Searching /home/user/.config/prosody/certs for a key and certificate for client_https port 0...
-certmanager         debug	No certificate/key found for client_https port 0
-runnerZ708ZgIppiim  debug	creating new coroutine
-storagemanager      debug	map storage driver unavailable, using shim on top of keyval store.
-storagemanager      debug	Storage driver internal does not support store auth_tokens (map), falling back to shim
-usermanager         debug	Host 'localhost' now set to use user provider 'internal_hashed'
-usermanager         info	User account created: riverjabber-tester@localhost
-#+end_example
+Replace ~myuser~ and ~"your-password-here"~ with your desired XMPP
+username and password.
 
-Get the invite to the room from https://freenet.org/quickstart/.
-Scroll down.  Click on "Get Invite Code".  Open the hidden drawer by
-clicking on /"Using =riverctl=? Copy invite code"/ segment.  Copy your
-code and save it into the file you create, "river-invite-code".  Then
-using ~riverctl~, join in the River chat room for Freenet.  This step
-assumes that you've:
-1. locally running freenet daemon
-2. compiled and placed the ~riverctl~ binary to =~/.local/bin/=
-   directory
-3. Your =${PATH}= includes the =~/.local/bin/= directory
+** 6. Join a River room (optional, can also be done from XMPP later)
 
-#+prev: 7d9f
-#+name: codeblock-shell-8c0a
-#+header: :prologue "exec 2>&1"
-#+header: :var nickname="riverjabber-tester"
-#+header: :var invite_code=(with-temp-buffer (insert-file-contents "river-invite-code") (string-trim (buffer-string)))
-#+header: :results output verbatim
-#+header: :exports both
+If you want to join a River room directly via ~riverctl~ first:
+
 #+begin_src shell
-riverctl --config-dir ~/.local/share/riverjabber invite accept "${invite_code}" --nickname "${nickname}"
+riverctl --config-dir ~/.local/share/riverjabber \
+  invite accept "<your-invite-code>" \
+  --nickname "your-nickname-here"
 #+end_src
 
-#+RESULTS: codeblock-shell-8c0a
-: Accepting invitation...
-: Invitation accepted successfully!
-: Room owner key: 4uNUKFzZQCnzo4K2ecZ16cMsYEEfoaRS35z6exEsbvm4
-: Contract key: 7Z8Nf1Fx5WsGRfc1AzH23bQBXDhmQFt8FgAKGw9poWXN
-: 
-: You can now:
-:   - Send messages: riverctl message send 4uNUKFzZQCnzo4K2ecZ16cMsYEEfoaRS35z6exEsbvm4 "Hello!"
-:   - List members: riverctl member list 4uNUKFzZQCnzo4K2ecZ16cMsYEEfoaRS35z6exEsbvm4
+** 7. Set up Python virtual environment and install slidge
 
-Create a python virtual environment, and install slidge:
-
-#+prev: 7d9f
-#+name: codeblock-shell-8c0a
-#+header: :prologue "exec 2>&1"
-#+header: :results output verbatim
-#+header: :exports both
 #+begin_src shell
 python3 -m venv .venv
-source .venv/bin/activate
 .venv/bin/pip install slidge
 #+end_src
 
-Run the =riverjabber.py= script:
+* Usage
 
-#+prev: 8c0a
-#+name: codeblock-shell-ba7e
-#+header: :prologue "exec 2>&1"
-#+header: :results output verbatim
-#+header: :exports both
+** Start riverjabber gateway
+
 #+begin_src shell
-PYTHONPATH=. .venv/bin/slidge --legacy-module riverjabber \
-	     --jid riverjabber.localhost \
-	     --secret component_secret \
-	     --server 127.0.0.1 \
-	     --port 5347 \
-	     --home-dir ./slidge_data
+PYTHONPATH=. .venv/bin/slidge \
+  --legacy-module riverjabber \
+  --jid riverjabber.localhost \
+  --secret component_secret \
+  --server 127.0.0.1 \
+  --port 5347 \
+  --home-dir ./slidge_data
 #+end_src
 
-Start your XMPP client, and log in as your [[codeblock-shell-7d9f][newly created user]] on the
-local ~prosody~ server.  Message the gateway.  Register yourself with
-the gateway.
+** Connect your XMPP client
+
+1. Open your XMPP client and log in as ~myuser@localhost~ (the user
+   you registered in step 5), connecting to ~127.0.0.1~, port ~15222~
+   (or whichever port Prosody serves — check ~prosody.cfg.lua~).
+
+2. Start a chat with ~riverjabber.localhost~ (the gateway component).
+
+3. Register with the gateway:
+   - In Gajim: open the chat with the gateway, click the lock icon or
+     info button and select "Register".
+   - No username or password is needed; registration simply links your
+     XMPP identity to the gateway.
+
+4. Use the ~/join~ command to join a River room:
+   : /join <invite-code> [nickname]
+
+   If you omit the nickname, the gateway will prompt you.  The
+   nickname is stored per-room and can differ between rooms.
+
+5. Use the ~/rooms~ command to list all joined River rooms.
+
+* Chat commands
+
+| Command | Arguments                     | Description                       |
+|---------|-------------------------------|-----------------------------------|
+| /join   | <invite-code> [nickname]      | Accept a River invite and join    |
+| /rooms  | (none)                        | List all joined River rooms       |
+
+These commands also appear as ad-hoc commands (XEP-0050) in clients
+that support the ad-hoc command interface (e.g., Gajim's
+Service Discovery).
+
+* How it works
+
+riverjabber uses the [[https://slidge.im/][slidge]] Python library to act as a XEP-0114
+external component connected to Prosody.  When you send a message in a
+River room via XMPP, riverjabber forwards it to River using
+~riverctl message send~.  When someone in the River room sends a
+message, riverjabber receives it via ~riverctl message stream~ and
+delivers it to the MUC in XMPP.
+
+The user's own occupant in each MUC is given "owner" affiliation and
+"moderator" role (the highest privileges available in the XMPP MUC
+model).  This is harmless because the gateway operator is the only
+human in the XMPP side of the room.
+
+* Architecture design
+
+For full design rationale, decisions, and roadmap, see [[file:PROMPT.txt]].
+
+* License
+
+: AGPL-3.0-or-later
