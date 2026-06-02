@@ -263,11 +263,15 @@ avoid collisions:
        display_name = f"{nickname}.{author_key[:8]}"
      If display_name == my_full_display, suppress the message.
 
-     Since the default nickname is unique per-room and we learn our
-     own member_id from the member list at join time, this is precise:
-     even if another participant copies our nickname after we join,
-     their author_key[:8] is different, so their messages will not
-     be suppressed.
+     If self._my_member_id could not be determined (member list call
+     failed or nickname not found), fall back to comparing only the
+     raw nickname field against Room.user_nick:
+
+       if nickname == self.user_nick: continue
+
+     This fallback is less precise (another participant with the same
+     nickname could be suppressed), but it degrades gracefully and
+     still works for the common case where nicknames are unique.
 
 ** Participant lifecycle in fill_participants()
 Slidge's LegacyMUC.fill_participants() is called when the user's
@@ -328,6 +332,8 @@ See D9 in Design Decisions for rationale.
     - Echo suppression compares display_name (nickname.member_id)
       against our own full display name, avoiding false positives
       when other participants share the same nickname
+    - If member list call fails, fall back to comparing raw nickname
+      against Room.user_nick (less precise but degrades gracefully)
 [ ] Fix: Yield user participant in fill_participants() with OWNER affiliation
     - Replace "if False: yield" with proper user participant yield
     - Set MucAffiliation.OWNER and MucRole.MODERATOR
