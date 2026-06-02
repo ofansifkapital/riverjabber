@@ -417,7 +417,7 @@ The CmdJoin class should also accept args[0] and args[1] as invite code
 and nickname for backwards compatibility with the test flow.  But the
 preferred path is the Form.
 
-** Step 2: Update CmdRooms
+** Step 2: Update CmdRooms  [DONE]
 
 CmdRooms currently runs riverctl room list and returns the raw output
 as a string.  This is acceptable for now.  No changes needed.
