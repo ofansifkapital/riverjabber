@@ -349,3 +349,142 @@ See D9 in Design Decisions for rationale.
     - After data directory decision is finalized
 [ ] Maybe: Attachment bridging (XEP-0367)
 [ ] Maybe: Reaction bridging (XEP-0444)
+
+* Immediate Implementation Work
+
+This section describes what the next AI Agent should do to implement
+the pending code changes.  The work is ordered by dependency — each
+step builds on the previous one.
+
+** Step 1: Rewrite CmdJoin with interactive FormSession
+
+The current CmdJoin.run() accepts a one-shot invite code string.
+Replace it with an interactive FormSession-based flow.
+
+Required imports:
+  from slidge.command import Command, CommandAccess, FormSession, FormField, FormValues
+
+The FormSession should have two fields:
+  1. "invite_code" (type="text-single", label="Invite code", required=True)
+  2. "nickname" (type="text-single", label="Desired nickname",
+     required=False, value=default_nickname)
+
+The default_nickname is generated as:
+    "Anonymous_" + secrets.token_hex(2)
+  where secrets is the Python standard library module.
+
+The form handler (the function called after the user submits the form) does:
+
+  1. Extract invite_code and nickname from form_values
+  2. Build the riverctl invite accept command:
+       riverctl invite accept <invite_code> --nickname <nickname>
+  3. Run it as a subprocess (asyncio.create_subprocess_exec)
+  4. On success, parse the output to get the owner_key
+  5. Store the nickname in Room.user_nick:
+       muc = await session.bookmarks.by_legacy_id(owner_key.lower())
+       muc.user_nick = nickname
+  6. Discover our own member_id by running:
+       riverctl member list <owner_key> --format json
+     Parse the JSON output, find the entry where nickname == our nickname,
+     and set muc._my_member_id = entry["member_id"].
+     If this fails for any reason, set muc._my_member_id = None
+     (the fallback mode in echo suppression handles this).
+  7. Return a success message string to the user.
+
+The CmdJoin class should also accept args[0] and args[1] as invite code
+and nickname for backwards compatibility with the test flow.  But the
+preferred path is the FormSession.
+
+** Step 2: Update CmdRooms
+
+CmdRooms currently runs riverctl room list and returns the raw output
+as a string.  This is acceptable for now.  No changes needed.
+
+** Step 3: Fix fill_participants() to yield user participant
+
+Current RiverMUC.fill_participants() does:
+    if False: yield
+
+Replace with:
+
+    async def fill_participants(self):
+        # Start the background stream listener first
+        if not hasattr(self, 'stream_task'):
+            self.stream_task = asyncio.create_task(self.stream_from_river())
+
+        # Yield the user's own participant with OWNER affiliation
+        user_part = self.get_user_participant()
+        user_part.affiliation = MucAffiliation.OWNER
+        user_part.role = MucRole.MODERATOR
+        yield user_part
+
+Required import:
+  from slidge.util.types import MucAffiliation, MucRole
+
+Or check slidge source for the correct import path of MucAffiliation
+and MucRole.  They may be in slidge.group.participant or similar.
+
+** Step 4: Fix echo suppression in stream_from_river()
+
+Currently the code has:
+    if nickname == "riverjabber-tester":
+        continue
+
+Replace this with the two-mode echo suppression:
+
+    # Echo suppression: compare full display name
+    my_member_id = getattr(self, '_my_member_id', None)
+    if my_member_id:
+        # Precise mode: compare nickname.member_id
+        my_full = f"{nickname}.{author_key[:8]}"
+        expected = f"{self.user_nick}.{my_member_id}"
+        if my_full == expected:
+            continue
+    else:
+        # Fallback mode: compare raw nickname only
+        if nickname == self.user_nick:
+            continue
+
+Note: self.user_nick is a property provided by slidge's LegacyMUC
+that reads from Room.user_nick in the DB.
+
+** Step 5: Implement room leave (on_leave_group)
+
+Add an on_leave_group method to RiverSession:
+
+    async def on_leave_group(self, legacy_id):
+        # Get the real owner key (case-sensitive)
+        real_key = await get_real_owner_key(legacy_id)
+        config_dir = os.path.expanduser("~/.local/share/riverjabber")
+
+        # Leave the River room
+        proc = await asyncio.create_subprocess_exec(
+            "riverctl", "--config-dir", config_dir,
+            "room", "leave", real_key,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE
+        )
+        await proc.communicate()
+
+        # Cancel the stream task for this room
+        muc = await self.bookmarks.by_legacy_id(legacy_id)
+        if hasattr(muc, 'stream_task'):
+            muc.stream_task.cancel()
+
+        # slidge's LeaveGroup command already removes the bookmark
+
+No custom CmdLeave class is needed — slidge's built-in LeaveGroup
+command handles the UI (room selection form + confirmation) and
+calls session.on_leave_group(legacy_id).
+
+** Step 6: Verify all changes
+
+1. Install the package: pip install -e /path/to/riverjabber/repo
+2. Start the gateway: ~/.local/share/riverjabber/venv/bin/slidge --legacy-module riverjabber ...
+3. Test the flow:
+   - Register with the gateway in your XMPP client
+   - Send "join" → fill in invite code and nickname → verify room appears
+   - Send a message → verify echo suppression works (no duplicate)
+   - Send "leave-group" → pick the room → verify room is left
+   - Check that fill_participants() yields the user participant
+     (Gajim should show the user as owner/moderator in the room)
