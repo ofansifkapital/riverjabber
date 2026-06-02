@@ -251,10 +251,12 @@ The strategy uses the full display name (nickname + member_id hash)
 to identify the user's own messages precisely:
 
   1. At join time (CmdJoin), after accepting the invite, the gateway
-     calls "riverctl member list <owner_key> --format json" to get
-     the room's member list.  Our own entry is identified by matching
-     the nickname we just registered.  The member_id (8-char hash) is
-     stored as an attribute on the RiverMUC instance (self._my_member_id).
+     calls:
+       riverctl member list <owner_key> --format json
+     to get the room's member list.  Our own entry is identified by
+     matching the nickname we just registered.  The member_id (8-char
+     hash, e.g., "CKJCHALH") is stored as an attribute on the
+     RiverMUC instance (self._my_member_id).
 
   2. When a message arrives in stream_from_river(), compute:
        my_full_display = f"{self.user_nick}.{self._my_member_id}"
@@ -317,8 +319,11 @@ See D9 in Design Decisions for rationale.
     - Use slidge's interactive FormSession in CmdJoin to prompt for
       nickname per-room instead of hardcoding it
     - Store nickname per-room in Room.user_nick
-    - At join time, call riverctl member list to discover our own
-      member_id (first 8 chars of our author key)
+    - At join time, after invite accept, run:
+        riverctl member list <owner_key> --format json
+      to get the member list.  Find our own entry by matching the
+      nickname we just registered.  Store the member_id (8-char
+      hash, e.g., "CKJCHALH") as self._my_member_id on the RiverMUC.
     - Echo suppression compares display_name (nickname.member_id)
       against our own full display name, avoiding false positives
       when other participants share the same nickname
