@@ -1,11 +1,12 @@
 import os
 import asyncio
 import json
+import secrets
 import logging
 from slidge import BaseGateway, BaseSession
 from slidge.group import LegacyMUC, LegacyParticipant
 from slidge.group.bookmarks import LegacyBookmarks
-from slidge.command import Command, CommandAccess
+from slidge.command import Command, CommandAccess, Form, FormField
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +29,12 @@ async def get_real_owner_key(lowercase_key):
             if real_key.lower() == lowercase_key.lower():
                 return real_key
     return lowercase_key
+
+
+# --- HELPER: generate default nickname ---
+def make_default_nickname():
+    """Generate a unique default nickname: Anonymous_XXXX"""
+    return "Anonymous_" + secrets.token_hex(2)
 
 
 # --- PHASE 2: MUC & PUPPETEERING ---
@@ -79,6 +86,30 @@ class RiverSession(BaseSession):
             log.error(f"Failed to send message: {stderr.decode()}")
             raise Exception(f"River failed to send: {stderr.decode().strip()}")
 
+    async def on_leave_group(self, legacy_id):
+        """Leave a River room when the user runs the LeaveGroup command."""
+        real_key = await get_real_owner_key(legacy_id)
+        config_dir = os.path.expanduser("~/.local/share/riverjabber")
+
+        # Leave the River room
+        proc = await asyncio.create_subprocess_exec(
+            "riverctl", "--config-dir", config_dir,
+            "room", "leave", real_key,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE
+        )
+        stdout, stderr = await proc.communicate()
+        if proc.returncode != 0:
+            log.error(f"Failed to leave room {real_key}: {stderr.decode()}")
+
+        # Cancel the stream task for this room
+        muc = await self.bookmarks.by_legacy_id(legacy_id)
+        if hasattr(muc, 'stream_task'):
+            muc.stream_task.cancel()
+            log.info(f"Cancelled stream listener for room {real_key}")
+
+        # slidge's LeaveGroup command already removes the bookmark
+
 
 class RiverParticipant(LegacyParticipant):
     pass
@@ -98,10 +129,11 @@ class RiverMUC(LegacyMUC):
         if not hasattr(self, 'stream_task'):
             self.stream_task = asyncio.create_task(self.stream_from_river())
 
-        # Slidge requires this method to yield at least one participant to satisfy its MUC engine,
-        # but Freenet doesn't give us a roster list. So, we yield nothing and exit gracefully.
-        if False:
-            yield
+        # Yield the user's own participant with OWNER affiliation and MODERATOR role
+        user_part = await self.get_user_participant()
+        user_part.affiliation = "owner"
+        user_part.role = "moderator"
+        yield user_part
 
     async def stream_from_river(self):
         """Incoming: riverctl stream -> RiverMUC -> Gajim"""
@@ -130,12 +162,21 @@ class RiverMUC(LegacyMUC):
 
                     data = json.loads(raw_json)
                     author_key = data.get('author', 'Unknown')
-                    nickname = data.get('nickname')
+                    nickname = data.get('nickname', '')
                     content = data.get('content', '')
 
-                    # Stop the echo
-                    if nickname == "riverjabber-tester":
-                        continue
+                    # Echo suppression: compare full display name
+                    my_member_id = getattr(self, '_my_member_id', None)
+                    if my_member_id:
+                        # Precise mode: compare nickname.member_id
+                        my_full = f"{self.user_nick}.{my_member_id}"
+                        display_name = f"{nickname}.{author_key[:8]}"
+                        if display_name == my_full:
+                            continue
+                    else:
+                        # Fallback mode: compare raw nickname only
+                        if nickname == self.user_nick:
+                            continue
 
                     short_hash = author_key[:8]
                     display_name = f"{nickname}.{short_hash}" if nickname else short_hash
@@ -188,28 +229,127 @@ class RiverGateway(BaseGateway):
 
 class CmdJoin(Command):
     NAME = "Join"
-    HELP = "Join a River room. Usage: join <invite_code>"
+    HELP = "Join a River room by providing an invite code and optional nickname."
     NODE = "river_join"
     CHAT_COMMAND = "join"
     ACCESS = CommandAccess.USER
 
     async def run(self, session, ifrom, *args, **kwargs):
-        invite_code = args[0] if args else ""
+        default_nickname = make_default_nickname()
+
+        # Support one-shot syntax: "join <invite_code> <nickname>" for backwards compat
+        if args and args[0]:
+            invite_code = args[0]
+            nickname = args[1] if len(args) > 1 else default_nickname
+            return await self._do_join(session, invite_code, nickname)
+
+        # Preferred path: interactive form
+        return Form(
+            title="Join a River room",
+            instructions=(
+                "Enter the invite code you received from the River room owner. "
+                "Optionally, choose a nickname to use in this room."
+            ),
+            fields=[
+                FormField(
+                    var="invite_code",
+                    label="Invite code",
+                    required=True,
+                    type="text-single",
+                ),
+                FormField(
+                    var="nickname",
+                    label="Desired nickname (optional)",
+                    required=False,
+                    type="text-single",
+                    value=default_nickname,
+                ),
+            ],
+            handler=self._form_handler,
+        )
+
+    async def _form_handler(self, values, session, ifrom):
+        invite_code = values.get("invite_code", "")
+        nickname = values.get("nickname", "") or make_default_nickname()
+        return await self._do_join(session, invite_code, nickname)
+
+    async def _do_join(self, session, invite_code, nickname):
+        """Execute the actual join: accept invite, store nickname, discover member_id."""
         if not invite_code:
-            return "Usage: join <invite_code>"
+            return "Error: invite code is required."
 
         config_dir = os.path.expanduser("~/.local/share/riverjabber")
+
+        # Step 1: Accept the invite
         proc = await asyncio.create_subprocess_exec(
             "riverctl", "--config-dir", config_dir,
-            "invite", "accept", invite_code, "--nickname", "riverjabber-tester",
+            "invite", "accept", invite_code, "--nickname", nickname,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE
         )
         stdout, stderr = await proc.communicate()
 
-        if proc.returncode == 0:
-            return f"✅ Success!\n{stdout.decode().strip()}"
-        return f"❌ Failed:\n{stderr.decode().strip()}"
+        if proc.returncode != 0:
+            return f"❌ Failed to accept invite:\n{stderr.decode().strip()}"
+
+        # Parse the output to find the owner key.
+        # The output format is something like:
+        #   Invitation accepted successfully!
+        #   Owner key: <base58key>
+        stdout_text = stdout.decode()
+        owner_key = None
+        for line in stdout_text.split('\n'):
+            line = line.strip()
+            if line.startswith("Owner key:"):
+                owner_key = line.split("Owner key:")[1].strip()
+                break
+
+        if not owner_key:
+            return f"✅ Invite accepted, but couldn't parse owner key.\n{stdout_text.strip()}"
+
+        # Step 2: Store the nickname in Room.user_nick
+        muc = await session.bookmarks.by_legacy_id(owner_key.lower())
+        muc.user_nick = nickname
+
+        # Step 3: Discover our own member_id for precise echo suppression
+        try:
+            member_proc = await asyncio.create_subprocess_exec(
+                "riverctl", "--config-dir", config_dir,
+                "member", "list", owner_key, "--format", "json",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE
+            )
+            member_stdout, member_stderr = await member_proc.communicate()
+
+            if member_proc.returncode == 0 and member_stdout:
+                members = json.loads(member_stdout.decode())
+                # member list output may be a list or a dict with a "members" key
+                if isinstance(members, list):
+                    member_list = members
+                elif isinstance(members, dict):
+                    member_list = members.get("members", [])
+                else:
+                    member_list = []
+
+                for m in member_list:
+                    if m.get("nickname") == nickname:
+                        muc._my_member_id = m.get("member_id")
+                        log.info(
+                            f"Discovered member_id={muc._my_member_id} for nickname={nickname}"
+                        )
+                        break
+                else:
+                    muc._my_member_id = None
+                    log.warning(f"No member entry found for nickname={nickname}")
+        except Exception as e:
+            muc._my_member_id = None
+            log.warning(f"Failed to discover member_id: {e}")
+
+        return (
+            f"✅ Joined room successfully!\n"
+            f"  Owner key: {owner_key}\n"
+            f"  Nickname: {nickname}"
+        )
 
 
 class CmdRooms(Command):
