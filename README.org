@@ -104,24 +104,32 @@ PYTHONPATH=. .venv/bin/slidge \
    - No username or password is needed; registration simply links your
      XMPP identity to the gateway.
 
-4. Use the ~/join~ command to join a River room:
-   : /join <invite-code> [nickname]
+4. Send the word ~join~ (no leading slash) to the gateway chat:
+   : join
 
-   If you omit the nickname, the gateway will prompt you.  The
-   nickname is stored per-room and can differ between rooms.
+   The gateway replies with a series of questions:
+   - "Invite code?" — you enter the River invite code you got from the
+     Freenet quickstart page
+   - "Nickname?" — (optional) the nickname you want to use in this
+     River room.  If omitted, a default nickname is used.
 
-5. Use the ~/rooms~ command to list all joined River rooms.
+   The nickname is stored per-room, so you can use different
+   nicknames in different River rooms.
+
+5. Send ~rooms~ to list all joined River rooms.
 
 * Chat commands
 
-| Command | Arguments                     | Description                       |
-|---------|-------------------------------|-----------------------------------|
-| /join   | <invite-code> [nickname]      | Accept a River invite and join    |
-| /rooms  | (none)                        | List all joined River rooms       |
+| Command  | Arguments | Description                                |
+|----------|-----------|--------------------------------------------|
+| join     | (none)    | Prompts for invite code and nickname        |
+| rooms    | (none)    | List all joined River rooms                 |
+| help     | (none)    | List available commands                     |
 
-These commands also appear as ad-hoc commands (XEP-0050) in clients
-that support the ad-hoc command interface (e.g., Gajim's
-Service Discovery).
+The commands are sent as plain text messages to the gateway, without
+any leading slash or special prefix.  These commands also appear as
+ad-hoc commands (XEP-0050) in clients that support the ad-hoc command
+interface (e.g., Gajim's Service Discovery).
 
 * How it works
 

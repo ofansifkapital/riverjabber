@@ -84,11 +84,23 @@ sharing the same Prosody instance is not a goal.  This simplifies:
 
 ** D2: Nickname captured per-room at join time, not at registration
 The user registers with the gateway without providing any credential
-or nickname (REGISTRATION_FIELDS = []).  The first time a nickname is
-needed is when the user joins a River room.  At that point, the
-gateway prompts the user for their desired River nickname for that
-room via the CmdJoin command's argument.  The nickname is then stored
-per-room in the slidge database, associated with the user's session.
+or nickname (REGISTRATION_FIELDS = []).  Registration is a one-click
+operation — the user simply clicks "Register" in their XMPP client
+(no username, no password).
+
+The first time a nickname is needed is when the user joins a River
+room.  The user sends a "join" message (no leading slash) to the
+gateway component's chat.  The gateway replies with an interactive
+form (using slidge's built-in FormSession mechanism) asking for:
+
+  1. The River invite code
+  2. The desired River nickname for this room (optional; defaults
+     to something reasonable)
+
+The gateway processes the invite via riverctl invite accept, then
+joins the room.  The nickname is stored per-room in the slidge
+database, associated with the user's session.  This allows the user
+to use different nicknames in different River rooms.
 
 This allows the user to have a different nickname in different River
 rooms, and avoids forcing a nickname choice at registration time.
@@ -235,11 +247,22 @@ See D9 in Design Decisions for rationale.
 
 [X] Implement CmdJoin — accept River invite codes from within XMPP
 [X] Implement CmdRooms — list joined River rooms
+[X] Write PROMPT.txt with architecture and design decisions
+[X] Update README.org for slidge-based setup
 [ ] Fix: Remove hardcoded "riverjabber-tester" nickname
+    - Use slidge's interactive FormSession in CmdJoin to prompt for
+      nickname per-room instead of hardcoding it
+    - Store nickname per-room and use it for echo suppression
 [ ] Fix: Yield user participant in fill_participants() with OWNER affiliation
+    - Replace "if False: yield" with proper user participant yield
+    - Set MucAffiliation.OWNER and MucRole.MODERATOR
 [ ] Fix: Implement room leave + stream cleanup on MUC exit
-[ ] Fix: Update README.org for slidge-based setup
-[ ] Maybe: Add CmdLeave command
+    - Override on_leave_group() in RiverSession
+    - Call riverctl room leave
+    - Cancel stream_from_river() task
+[ ] Maybe: Add CmdLeave command (or reuse built-in leave-group)
+    - The built-in LeaveGroup command may already work; needs testing
 [ ] Maybe: Add systemd unit for riverjabber.py
+    - After data directory decision is finalized
 [ ] Maybe: Attachment bridging (XEP-0367)
 [ ] Maybe: Reaction bridging (XEP-0444)
