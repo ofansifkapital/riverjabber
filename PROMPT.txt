@@ -556,10 +556,38 @@ Freenet node running on separate qube).
      except Exception handler), but the join event is not forwarded to the
      XMPP client.
      Root cause: The participant already exists in the DB with occupant_id
-     set to their JID-based address, but the join event triggers a second
-     INSERT attempt.  Need to handle River "joined the room" / "left the room"
-     system messages separately from regular chat messages — these should
-     translate to XMPP MUC presence stanzas (join/leave), not text messages.
-     Fix: Detect system messages (content="joined the room" / "left the room")
-     in stream_from_river() and either skip them or map them to participant
-     presence events.  This is a future feature, not a regression.
+     The DB error was:
+
+       sqlite3.IntegrityError: UNIQUE constraint failed:
+         participant.room_id, participant.occupant_id
+
+     The occupant_id being INSERTed is in the form
+     `<legacy_contact_id>@riverjabber.localhost/slidge` (e.g.,
+     `ykcuduht@riverjabber.localhost/slidge`).  When a user whose
+     legacy_id has already been mapped to a contact sends a subsequent
+     message, get_participant_by_legacy_id() tries to create the
+     participant again, hitting the UNIQUE constraint.
+
+     Two approaches to fix this (one should be done before the other):
+
+     **Approach B (simpler, recommended as first step):** Skip "joined the
+     room" / "left the room" messages entirely, or relay them as plain text
+     with the member_id suffix, like:
+
+       "Zero Vector.27WEVQUU: joined the room"
+
+     This avoids the participant creation crash altogether for system
+     messages.  They'd just appear as chat messages in the XMPP MUC.
+
+     **Approach A (full participant lifecycle, better UX, harder):** Map
+     River system messages to XMPP MUC presence stanzas.  When
+     content="joined the room" arrives, call
+     `participant.send_initial_presence()` to trigger a "has joined" event
+     in the XMPP MUC.  When content="left the room" arrives, call
+     `participant.leave()` or `participant.kick()`.  This requires fixing
+     the participant creation to be idempotent first:
+       - In get_participant_by_legacy_id(), do a lookup-before-insert
+         rather than always creating a new LegacyParticipant.
+       - Or catch the IntegrityError and do an UPDATE instead.
+       - This fix is also needed for Approach B if we want to send text
+         *and* have the participant exist properly.
