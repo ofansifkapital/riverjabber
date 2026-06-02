@@ -219,7 +219,10 @@ class RiverMUC(LegacyMUC):
 
                 except Exception as e:
                     log.error(f"Stream decode error: {e}")
-                    continue
+                    # After a DB error, the SQLAlchemy session is corrupted.
+                    # Break out to restart the riverctl subprocess, which will
+                    # create a fresh Room object with a clean session.
+                    break
 
             log.warning("Riverctl stream ended. Reconnecting in 3 seconds...")
             await asyncio.sleep(3)
