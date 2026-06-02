@@ -32,8 +32,8 @@ service.  The gateway operator is the sole user of the bridge.
 :         └──────────────────────────────────────────────────┘
 
 Data flow:
-  River → riverctl message stream → riverjabber.py → slixmpp → Prosody → Gajim
-  Gajim → Prosody → slixmpp → riverjabber.py → riverctl message send → River
+  River → riverctl message stream → riverjabber.py → slidge → Prosody → Gajim
+  Gajim → Prosody → slidge → riverjabber.py → riverctl message send → River
 
 * History (why not IRC, why not slixmpp raw)
 
