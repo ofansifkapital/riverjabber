@@ -197,12 +197,18 @@ class RiverMUC(LegacyMUC):
                     short_hash = author_key[:8]
                     display_name = f"{nickname}.{short_hash}" if nickname else short_hash
 
-                    # SLIDGE RULE #3: Use the native caching system to fetch the user safely
-                    part = await self.get_participant_by_legacy_id(author_key)
-
-                    # Track users we have successfully introduced to Gajim
+                    # Use in-memory participant cache keyed by River member ID
+                    # to avoid DB crashes from slidge's contact-based system.
+                    if not hasattr(self, '_participant_cache'):
+                        self._participant_cache = {}
                     if not hasattr(self, '_announced_users'):
                         self._announced_users = set()
+
+                    if author_key in self._participant_cache:
+                        part = self._participant_cache[author_key]
+                    else:
+                        part = RiverParticipant(self, display_name)
+                        self._participant_cache[author_key] = part
 
                     # Fix the "is now known as" UI bug
                     if part.nickname != display_name:
@@ -214,7 +220,7 @@ class RiverMUC(LegacyMUC):
 
                     self._announced_users.add(author_key)
 
-                    # SLIDGE RULE #4: Deliver the message via the official MUC router
+                    # Deliver the message via the official MUC router
                     part.send_text(content)
 
                 except Exception as e:
