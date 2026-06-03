@@ -52,8 +52,8 @@ class RiverBookmarks(LegacyBookmarks):
 
         for line in stdout.decode().split('\n'):
             line = line.strip()
-            if line.startswith("Owner key:"):
-                real_key = line.split("Owner key:")[1].strip()
+            if "owner key:" in line.lower():
+                real_key = line.split(":", 1)[1].strip()
                 muc = await self.by_legacy_id(real_key.lower())
                 muc.name = f"Freenet ({real_key[:8]})"
 
@@ -378,10 +378,18 @@ class CmdJoin(Command):
             muc._my_member_id = None
             log.warning(f"Failed to discover member_id: {e}")
 
+        # Step 4: Push bookmark to XMPP client (requires IQ privileges)
+        # Even if this fails, we provide a clickable xmpp: link as fallback.
+        try:
+            await muc.add_to_bookmarks()
+        except Exception:
+            pass
+
         return (
             f"✅ Joined room successfully!\n"
             f"  Owner key: {owner_key}\n"
-            f"  Nickname: {nickname}"
+            f"  Nickname: {nickname}\n"
+            f"  Join: xmpp:{owner_key.lower()}@riverjabber.localhost?join"
         )
 
 
