@@ -135,16 +135,30 @@ LeaveGroup command.  This command:
 
 The on_leave_group hook in RiverSession does:
 
-  - Calls riverctl room leave <owner_key> on the River side
-  - Cancels the background stream_from_river() listener task
-  - Removes the room from slidge's bookmarks
+  - Calls riverctl room leave <owner_key> — this is currently a stub
+    in riverctl (TODO in river source), but we call it anyway so the
+    leave works correctly once riverctl implements it.
+  - Cancels the background stream_from_river() listener asyncio task.
+    The task reference is tracked in session._stream_tasks (keyed by
+    lowercased legacy_id) to reliably find it even after slidge
+    replaces the muc wrapper.
+  - Kills the riverctl message stream subprocess.  The subprocess
+    reference is tracked in session._stream_procs (same key).  This
+    prevents orphaned background processes after leave.
+  - Manually removes the room entry from rooms.json, since riverctl
+    room leave is a stub.  This is done by parsing and rewriting the
+    JSON file directly.
+  - slidge's LeaveGroup command removes the room from slidge's
+    bookmarks automatically after on_leave_group returns.
 
 Closing the MUC tab in the XMPP client does NOT trigger a room leave.
 This is a deliberate choice: the MUC tab may be closed accidentally,
 and room state (stream listener, bookmark) should persist until the
 user explicitly leaves via the gateway command.
 
-See: ~/.local/bin/riverctl room leave --help
+Note: riverctl room leave is a stub (returns 0, does nothing).  When
+it is implemented, the manual rooms.json removal can be removed and
+the "left the room" system message will be broadcast automatically.
 
 ** D5: The gateway's own nickname must never be hardcoded
 The River nickname used for joining rooms and for echo suppression
@@ -407,10 +421,14 @@ See D9 in Design Decisions for rationale.
       are Literal types not enums in slidge.util.types)
 [X] Fix: Implement room leave + stream cleanup on MUC exit
     - Override on_leave_group() in RiverSession
-    - Call riverctl room leave
-    - Cancel stream_from_river() task
-[ ] Confirm: Built-in LeaveGroup command works as-is with on_leave_group()
-    - Implemented but not yet tested on a live system
+    - Call riverctl room leave (currently a stub in riverctl)
+    - Cancel stream_from_river() task via session._stream_tasks dict
+    - Kill riverctl message stream subprocess via session._stream_procs dict
+    - Manually remove room from rooms.json (workaround for stub)
+[X] Confirm: Built-in LeaveGroup command works as-is with on_leave_group()
+    - Tested on live system (v0.2.0+): room selection form works,
+      confirmation prompt works, on_leave_group fires correctly,
+      stream task and subprocess are killed, room removed from rooms.json
     - Slidge ships a LeaveGroup command that lists rooms and prompts
       confirmation before calling session.on_leave_group(legacy_id)
 [ ] Maybe: Add systemd unit for riverjabber.py
@@ -607,13 +625,15 @@ Freenet node running on separate qube).
       - Other participants' messages came through correctly
       - ✅ PASS (fallback mode)
 
-** Known issues at v0.1.0:
-   - Rooms joined via riverctl before gateway setup don't get _my_member_id set.
-     The member_id discovery only runs inside CmdJoin._do_join(), so rooms joined
-     by opening a direct MUC chat in the XMPP client use fallback echo suppression.
-     Workaround: re-join the room via the gateway's "join" command (requires invite code).
+** Known issues at v0.2.0:
    - The precise member_id path (precise mode echo suppression) has not been tested
-     because no room was joined through the gateway's interactive join flow.
-   - on_leave_group has not been tested (no room was explicitly left during testing).
+     because no room was joined through the interactive join flow (removed in v0.2.0).
+     Fallback mode works correctly in all tested scenarios.
+   - riverctl room leave is a stub — no "left the room" message is broadcast
+     and the room stays in the contract.  Our gateway manually removes the room
+     from rooms.json as a workaround.
+   - IQ privileges (XEP-0356) are not configured in Prosody, so bookmark pushing
+     (add_to_bookmarks()) does not work.  The xmpp: link fallback in the join
+     success message handles this.
    - [RESOLVED in v0.1.1] DB crashes on new participant join events: see D11 for
      the fix (in-memory participant cache bypassing slidge's contact/participant DB).
