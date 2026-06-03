@@ -24,8 +24,8 @@ async def get_real_owner_key(lowercase_key):
 
     for line in stdout.decode().split('\n'):
         line = line.strip()
-        if line.startswith("Owner key:"):
-            real_key = line.split("Owner key:")[1].strip()
+        if "owner key:" in line.lower():
+            real_key = line.split(":", 1)[1].strip()
             if real_key.lower() == lowercase_key.lower():
                 return real_key
     return lowercase_key
@@ -326,15 +326,14 @@ class CmdJoin(Command):
             return f"❌ Failed to accept invite:\n{stderr.decode().strip()}"
 
         # Parse the output to find the owner key.
-        # The output format is something like:
-        #   Invitation accepted successfully!
-        #   Owner key: <base58key>
+        # The output format varies by riverctl version:
+        #   "Owner key: <base58key>"  or  "Room owner key: <base58key>"
         stdout_text = stdout.decode()
         owner_key = None
         for line in stdout_text.split('\n'):
             line = line.strip()
-            if line.startswith("Owner key:"):
-                owner_key = line.split("Owner key:")[1].strip()
+            if "owner key:" in line.lower():
+                owner_key = line.split(":", 1)[1].strip()
                 break
 
         if not owner_key:
