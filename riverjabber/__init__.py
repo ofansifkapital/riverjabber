@@ -1,12 +1,11 @@
 import os
 import asyncio
 import json
-import secrets
 import logging
 from slidge import BaseGateway, BaseSession
 from slidge.group import LegacyMUC, LegacyParticipant
 from slidge.group.bookmarks import LegacyBookmarks
-from slidge.command import Command, CommandAccess, Form, FormField
+from slidge.command import Command, CommandAccess
 
 log = logging.getLogger(__name__)
 
@@ -29,12 +28,6 @@ async def get_real_owner_key(lowercase_key):
             if real_key.lower() == lowercase_key.lower():
                 return real_key
     return lowercase_key
-
-
-# --- HELPER: generate default nickname ---
-def make_default_nickname():
-    """Generate a unique default nickname: Anonymous_XXXX"""
-    return "Anonymous_" + secrets.token_hex(2)
 
 
 # --- PHASE 2: MUC & PUPPETEERING ---
@@ -262,48 +255,22 @@ class RiverGateway(BaseGateway):
 
 class CmdJoin(Command):
     NAME = "Join"
-    HELP = "Join a River room by providing an invite code and optional nickname."
+    HELP = "Join a River room. Usage: join <invite_code>"
     NODE = "river_join"
     CHAT_COMMAND = "join"
     ACCESS = CommandAccess.USER
 
     async def run(self, session, ifrom, *args, **kwargs):
-        default_nickname = make_default_nickname()
+        invite_code = args[0] if args else ""
 
-        # Support one-shot syntax: "join <invite_code> <nickname>" for backwards compat
-        if args and args[0]:
-            invite_code = args[0]
-            nickname = args[1] if len(args) > 1 else default_nickname
-            return await self._do_join(session, invite_code, nickname)
+        if not invite_code:
+            return (
+                "Usage: join <invite_code>\n\n"
+                "Paste the invite code after 'join ' to join a River room.\n"
+                f"Your XMPP username '{session.user_jid.node}' will be used as your nickname."
+            )
 
-        # Preferred path: interactive form
-        return Form(
-            title="Join a River room",
-            instructions=(
-                "Enter the invite code you received from the River room owner. "
-                "Optionally, choose a nickname to use in this room."
-            ),
-            fields=[
-                FormField(
-                    var="invite_code",
-                    label="Invite code",
-                    required=True,
-                    type="text-single",
-                ),
-                FormField(
-                    var="nickname",
-                    label="Desired nickname (optional)",
-                    required=False,
-                    type="text-single",
-                    value=default_nickname,
-                ),
-            ],
-            handler=self._form_handler,
-        )
-
-    async def _form_handler(self, values, session, ifrom):
-        invite_code = values.get("invite_code", "")
-        nickname = values.get("nickname", "") or make_default_nickname()
+        nickname = session.user_jid.node
         return await self._do_join(session, invite_code, nickname)
 
     async def _do_join(self, session, invite_code, nickname):
@@ -339,10 +306,9 @@ class CmdJoin(Command):
         if not owner_key:
             return f"✅ Invite accepted, but couldn't parse owner key.\n{stdout_text.strip()}"
 
-        # Step 2: Store the nickname in Room.user_nick and push bookmarks
+        # Step 2: Store the nickname in Room.user_nick
         muc = await session.bookmarks.by_legacy_id(owner_key.lower())
         muc.user_nick = nickname
-        await muc.add_to_bookmarks()
 
         # Step 3: Discover our own member_id for precise echo suppression
         try:
@@ -377,13 +343,6 @@ class CmdJoin(Command):
         except Exception as e:
             muc._my_member_id = None
             log.warning(f"Failed to discover member_id: {e}")
-
-        # Step 4: Push bookmark to XMPP client (requires IQ privileges)
-        # Even if this fails, we provide a clickable xmpp: link as fallback.
-        try:
-            await muc.add_to_bookmarks()
-        except Exception:
-            pass
 
         return (
             f"✅ Joined room successfully!\n"
