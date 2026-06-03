@@ -240,7 +240,50 @@ The gateway is started via slidge's built-in entry point:
 No PYTHONPATH or -I flags are needed; slidge finds riverjabber via
 the venv's site-packages.
 
-* Implementation Notes
+** D11: In-memory participant cache (bypass slidge's participant DB)
+River chat rooms have no stable participant roster — participants
+come and go, and their member IDs are per-room 8-char identifiers
+that may differ across sessions.  Slidge's get_participant_by_legacy_id()
+maps these to Contacts in the global contact table and to Participants
+in the participant table.  This caused two problems:
+
+  1. UNIQUE constraint on (room_id, occupant_id): When a participant's
+     legacy_id (e.g., "HMBJPB3O") had already been stored from a
+     previous gateway session, a subsequent INSERT would crash.
+
+  2. SQLAlchemy session corruption: After the first IntegrityError,
+     the session became unusable, breaking all subsequent message
+     delivery (error: "Instance not bound to a Session").
+
+The fix (commit 89da102, refined in 0fe1055) replaces
+get_participant_by_legacy_id(author_key) with a simple in-memory
+dict cache on the RiverMUC:
+
+    _participant_cache: dict[str, RiverParticipant]
+
+On first encounter of a member ID, a transient Participant model
+object is created (room=self.stored, nickname=display_name,
+occupant_id=author_key) and passed to RiverParticipant.  The
+participant is cached and reused on subsequent messages from the
+same member ID.  No DB INSERT is performed for these participants.
+
+Consequences:
+  - River participants are ephemeral — forgotten on gateway restart.
+    This matches River's own model: there is no participant roster
+    API, and users appear as messages arrive.
+  - The participant DB table is no longer populated for non-user
+    participants.  The user's own participant (from fill_participants())
+    is still stored, as are rooms, bookmarks, and user registrations.
+  - slidge's participant-based features (persistent nick tracking,
+    contact integration) are not used for River participants.  This
+    is acceptable because River's member IDs are not stable user
+    identities.
+  - System messages ("joined the room" / "left the room") are relayed
+    as plain text via the system participant: "Nickname.MEMBERID: joined
+    the room".  This avoids the DB entirely for these events.
+
+This is consistent with D2 (Nickname per-room at join time) and D3
+(user is always owner/moderator).
 
 ** Echo suppression strategy
 Messages originating from the local user (sent via riverctl message
@@ -273,18 +316,21 @@ avoid collisions:
      nickname could be suppressed), but it degrades gracefully and
      still works for the common case where nicknames are unique.
 
-** Participant lifecycle in fill_participants()
-Slidge's LegacyMUC.fill_participants() is called when the user's
-XMPP client requests to join the MUC.  It must be an async generator
-that yields LegacyParticipant objects.  The gateway yields:
+** Participant lifecycle in stream_from_river()
+River has no participant roster API, so participants are created
+on-the-fly as messages arrive from the riverctl message stream.
+Since v0.1.1, the gateway uses an in-memory participant cache
+keyed by River member ID (author_key) instead of slidge's
+get_participant_by_legacy_id().  See D11 for the rationale.
 
-  1. The user's own participant (with OWNER affiliation, MODERATOR
-     role) via self.get_user_participant()
+On first encounter of a new member ID, a transient RiverParticipant
+is created with a transient Participant model object (not persisted
+to the DB).  The participant is cached and reused for subsequent
+messages from the same member ID.
 
-No other participants are yielded at join time because River does not
-provide a participant roster API (no equivalent of "room members
-list").  Additional participants are created on-the-fly in
-stream_from_river() via self.get_participant_by_legacy_id(author_key).
+fill_participants() yields only the user's own participant (with
+OWNER affiliation and MODERATOR role).  All other participants
+appear dynamically as messages arrive.
 
 ** Case-sensitivity of Freenet keys
 Freenet owner keys are case-sensitive (Base64Url characters).
@@ -549,45 +595,5 @@ Freenet node running on separate qube).
    - The precise member_id path (precise mode echo suppression) has not been tested
      because no room was joined through the gateway's interactive join flow.
    - on_leave_group has not been tested (no room was explicitly left during testing).
-   - When a River participant joins a room (type="message", content="joined the room"),
-     the gateway tries to register the participant in slidge's DB and hits a
-     UNIQUE constraint violation on (room_id, participant.occupant_id).  The
-     error does not crash the gateway (caught by stream_from_river()'s
-     except Exception handler), but the join event is not forwarded to the
-     XMPP client.
-     Root cause: The participant already exists in the DB with occupant_id
-     The DB error was:
-
-       sqlite3.IntegrityError: UNIQUE constraint failed:
-         participant.room_id, participant.occupant_id
-
-     The occupant_id being INSERTed is in the form
-     `<legacy_contact_id>@riverjabber.localhost/slidge` (e.g.,
-     `ykcuduht@riverjabber.localhost/slidge`).  When a user whose
-     legacy_id has already been mapped to a contact sends a subsequent
-     message, get_participant_by_legacy_id() tries to create the
-     participant again, hitting the UNIQUE constraint.
-
-     Two approaches to fix this (one should be done before the other):
-
-     **Approach B (simpler, recommended as first step):** Skip "joined the
-     room" / "left the room" messages entirely, or relay them as plain text
-     with the member_id suffix, like:
-
-       "Zero Vector.27WEVQUU: joined the room"
-
-     This avoids the participant creation crash altogether for system
-     messages.  They'd just appear as chat messages in the XMPP MUC.
-
-     **Approach A (full participant lifecycle, better UX, harder):** Map
-     River system messages to XMPP MUC presence stanzas.  When
-     content="joined the room" arrives, call
-     `participant.send_initial_presence()` to trigger a "has joined" event
-     in the XMPP MUC.  When content="left the room" arrives, call
-     `participant.leave()` or `participant.kick()`.  This requires fixing
-     the participant creation to be idempotent first:
-       - In get_participant_by_legacy_id(), do a lookup-before-insert
-         rather than always creating a new LegacyParticipant.
-       - Or catch the IntegrityError and do an UPDATE instead.
-       - This fix is also needed for Approach B if we want to send text
-         *and* have the participant exist properly.
+   - [RESOLVED in v0.1.1] DB crashes on new participant join events: see D11 for
+     the fix (in-memory participant cache bypassing slidge's contact/participant DB).
