@@ -339,9 +339,10 @@ class CmdJoin(Command):
         if not owner_key:
             return f"✅ Invite accepted, but couldn't parse owner key.\n{stdout_text.strip()}"
 
-        # Step 2: Store the nickname in Room.user_nick
+        # Step 2: Store the nickname in Room.user_nick and push bookmarks
         muc = await session.bookmarks.by_legacy_id(owner_key.lower())
         muc.user_nick = nickname
+        await muc.add_to_bookmarks()
 
         # Step 3: Discover our own member_id for precise echo suppression
         try:
