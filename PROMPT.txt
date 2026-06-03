@@ -82,43 +82,33 @@ sharing the same Prosody instance is not a goal.  This simplifies:
   - Security (loopback-only, no TLS, no authentication)
   - Session management (one session = one user = one identity)
 
-** D2: Nickname captured per-room at join time, not at registration
+** D2: Nickname derived from XMPP username (v0.2.0+)
 The user registers with the gateway without providing any credential
 or nickname (REGISTRATION_FIELDS = []).  Registration is a one-click
-operation — the user simply clicks "Register" in their XMPP client
-(no username, no password).
+operation — the user simply clicks "Register" in their XMPP client.
 
-The first time a nickname is needed is when the user joins a River
-room.  The user sends a "join" message (no leading slash) to the
-gateway component's chat.  The gateway replies with an interactive
-form (using slidge's Form mechanism) asking for:
+The user's River nickname for all rooms is their XMPP account name
+(session.user_jid.node, e.g., "riverjabber-tester").  This is
+automatically passed as --nickname to riverctl invite accept.
 
-  1. The River invite code
-  2. The desired River nickname for this room (optional; defaults
-     to "Anonymous_" + a random 4-char hex string, e.g.,
-     "Anonymous_X7k9", generated fresh per room join)
+The join flow is a single message:
+  1. User sends "join <invite_code>" to the gateway
+  2. Gateway accepts the invite via riverctl with --nickname set to
+     the XMPP username
+  3. Gateway replies with a clickable xmpp: link to join the MUC
+  4. User clicks the link in Gajim to open the room as a group chat
 
-The CmdJoin command uses slidge's interactive Form mechanism.
-One-shot syntax (e.g., "join <invite-code> <nickname>" as a single
-message) is supported for backwards compatibility with the test flow.
-
-After successful join, the gateway returns a clickable xmpp: link
-that opens the MUC as a proper group chat in the XMPP client.  This
-avoids requiring IQ privileges (XEP-0356) for bookmark pushing, which
-are not configured in our Prosody setup.
-
-The gateway processes the invite via riverctl invite accept, then
-joins the room.  The nickname is stored per-room in the slidge
-database, associated with the user's session.  This allows the user
-to use different nicknames in different River rooms.
-
-This allows the user to have a different nickname in different River
-rooms, and avoids forcing a nickname choice at registration time.
+If the user wants different nicknames in different rooms, they create
+additional XMPP accounts on their local Prosody and log in as that
+account.  There is no per-room nickname configuration in the gateway.
 
 The nickname is also used for echo suppression: the gateway discards
-incoming messages whose nickname matches the registered nickname for
+incoming messages whose nickname matches the user's nickname for
 that room, preventing the user's own outgoing messages from being
 echoed back.
+
+Prior to v0.2.0, the gateway used an interactive form to prompt for
+a nickname per room, with auto-generated defaults like "Anonymous_X7k9".
 
 ** D3: The local user is admin/owner of every MUC
 River chat rooms have no concept of moderators or admins visible to
