@@ -207,7 +207,15 @@ class RiverMUC(LegacyMUC):
                     if author_key in self._participant_cache:
                         part = self._participant_cache[author_key]
                     else:
-                        part = RiverParticipant(self, display_name)
+                        from slidge.db.models import Participant as ParticipantModel
+                        part = RiverParticipant(
+                            self,
+                            ParticipantModel(
+                                room=self.stored,
+                                nickname=display_name,
+                                occupant_id=author_key,
+                            ),
+                        )
                         self._participant_cache[author_key] = part
 
                     # Fix the "is now known as" UI bug
