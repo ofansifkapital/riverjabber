@@ -58,6 +58,8 @@ class RiverSession(BaseSession):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.bookmarks = RiverBookmarks(self)
+        # Track stream tasks keyed by lowercased room legacy_id
+        self.bookmarks = RiverBookmarks(self)
 
     async def login(self, psw=None):
         return "Connected to River Gateway successfully!"
@@ -81,7 +83,9 @@ class RiverSession(BaseSession):
 
     async def on_leave_group(self, legacy_id):
         """Leave a River room when the user runs the LeaveGroup command."""
+        log.info("on_leave_group called with legacy_id=%s", legacy_id)
         real_key = await get_real_owner_key(legacy_id)
+        log.info("on_leave_group resolved real_key=%s", real_key)
         config_dir = os.path.expanduser("~/.local/share/riverjabber")
 
         # Leave the River room
@@ -94,12 +98,42 @@ class RiverSession(BaseSession):
         stdout, stderr = await proc.communicate()
         if proc.returncode != 0:
             log.error(f"Failed to leave room {real_key}: {stderr.decode()}")
+        else:
+            log.info("Successfully left room %s via riverctl", real_key)
 
-        # Cancel the stream task for this room
+        # Cancel the stream task and kill the subprocess for this room
+        # The muc still exists at this point (slidge removes it after this returns).
         muc = await self.bookmarks.by_legacy_id(legacy_id)
-        if hasattr(muc, 'stream_task'):
+        if hasattr(muc, 'stream_task') and not muc.stream_task.done():
             muc.stream_task.cancel()
-            log.info(f"Cancelled stream listener for room {real_key}")
+            log.info(f"Cancelled stream task for room {real_key}")
+        else:
+            log.warning("No active stream_task found for room %s", real_key)
+
+        # Kill the riverctl subprocess if it's still running
+        if hasattr(muc, '_stream_proc') and muc._stream_proc is not None:
+            proc = muc._stream_proc
+            try:
+                proc.kill()
+                await proc.wait()
+            except ProcessLookupError:
+                pass
+            log.info(f"Killed stream subprocess for room {real_key}")
+        else:
+            log.warning("No stream subprocess found for room %s", real_key)
+
+        # Remove the room from rooms.json (riverctl room leave is a stub).
+        rooms_path = os.path.expanduser("~/.local/share/riverjabber/rooms.json")
+        try:
+            with open(rooms_path, 'r') as f:
+                rooms_data = json.load(f)
+            if real_key in rooms_data.get("rooms", {}):
+                del rooms_data["rooms"][real_key]
+                with open(rooms_path, 'w') as f:
+                    json.dump(rooms_data, f, indent=2)
+                log.info(f"Removed room {real_key} from rooms.json")
+        except Exception as e:
+            log.error("Failed to remove room %s from rooms.json: %s", real_key, e)
 
         # slidge's LeaveGroup command already removes the bookmark
 
@@ -121,6 +155,7 @@ class RiverMUC(LegacyMUC):
         # Start the background task listening for new messages
         if not hasattr(self, 'stream_task'):
             self.stream_task = asyncio.create_task(self.stream_from_river())
+            self.session._stream_tasks[self.legacy_id] = self.stream_task
 
         # Yield the user's own participant with OWNER affiliation and MODERATOR role
         user_part = await self.get_user_participant()
@@ -135,14 +170,18 @@ class RiverMUC(LegacyMUC):
 
         log.info(f"Started Freenet stream listener for room: {real_key}")
 
-        while True:
-            proc = await asyncio.create_subprocess_exec(
-                "riverctl", "--config-dir", config_dir,
-                "message", "stream", real_key,
-                "--subscribe", "--format", "json",
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL
-            )
+        self._stream_proc = None
+
+        try:
+            while True:
+                proc = await asyncio.create_subprocess_exec(
+                    "riverctl", "--config-dir", config_dir,
+                    "message", "stream", real_key,
+                    "--subscribe", "--format", "json",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL
+                )
+                self._stream_proc = proc
 
             while True:
                 line = await proc.stdout.readline()
