@@ -91,16 +91,21 @@ operation — the user simply clicks "Register" in their XMPP client
 The first time a nickname is needed is when the user joins a River
 room.  The user sends a "join" message (no leading slash) to the
 gateway component's chat.  The gateway replies with an interactive
-form (using slidge's built-in FormSession mechanism) asking for:
+form (using slidge's Form mechanism) asking for:
 
   1. The River invite code
   2. The desired River nickname for this room (optional; defaults
      to "Anonymous_" + a random 4-char hex string, e.g.,
      "Anonymous_X7k9", generated fresh per room join)
 
-The CmdJoin command uses slidge's interactive FormSession mechanism.
+The CmdJoin command uses slidge's interactive Form mechanism.
 One-shot syntax (e.g., "join <invite-code> <nickname>" as a single
-message) is not supported — the gateway always prompts for each field.
+message) is supported for backwards compatibility with the test flow.
+
+After successful join, the gateway returns a clickable xmpp: link
+that opens the MUC as a proper group chat in the XMPP client.  This
+avoids requiring IQ privileges (XEP-0356) for bookmark pushing, which
+are not configured in our Prosody setup.
 
 The gateway processes the invite via riverctl invite accept, then
 joins the room.  The nickname is stored per-room in the slidge
@@ -284,6 +289,31 @@ Consequences:
 
 This is consistent with D2 (Nickname per-room at join time) and D3
 (user is always owner/moderator).
+
+** D12: xmpp: links for room joining (no IQ privileges required)
+slidge's add_to_bookmarks() pushes MUC bookmarks to the XMPP client via
+XEP-0402 PubSub, but this requires IQ privileges (XEP-0356) which are
+not configured in our Prosody setup.  Without these privileges, Gajim
+is never notified about new rooms, and the user has no way to join them
+as proper group chats.
+
+The fix (commit bdfc8ab): CmdJoin._do_join() returns a clickable xmpp:
+link in the success message:
+
+    xmpp:<owner_key_lower>@riverjabber.localhost?join
+
+Clicking this link in Gajim opens the room as a proper group chat
+with the correct MUC protocol (join presence, participant list, etc.),
+which triggers fill_participants() and starts the stream listener.
+
+add_to_bookmarks() is still called as a best-effort fallback — if IQ
+privileges are ever configured, it will push bookmarks automatically.
+But the xmpp: link works regardless.
+
+This approach also solves the problem of pre-existing rooms (already
+in riverctl's rooms.json) that the user needs to re-join after a
+fresh gateway install.  The user just needs the invite code; the
+gateway takes care of the rest.
 
 ** Echo suppression strategy
 Messages originating from the local user (sent via riverctl message
