@@ -155,7 +155,6 @@ class RiverMUC(LegacyMUC):
         # Start the background task listening for new messages
         if not hasattr(self, 'stream_task'):
             self.stream_task = asyncio.create_task(self.stream_from_river())
-            self.session._stream_tasks[self.legacy_id] = self.stream_task
 
         # Yield the user's own participant with OWNER affiliation and MODERATOR role
         user_part = await self.get_user_participant()
@@ -172,16 +171,15 @@ class RiverMUC(LegacyMUC):
 
         self._stream_proc = None
 
-        try:
-            while True:
-                proc = await asyncio.create_subprocess_exec(
-                    "riverctl", "--config-dir", config_dir,
-                    "message", "stream", real_key,
-                    "--subscribe", "--format", "json",
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.DEVNULL
-                )
-                self._stream_proc = proc
+        while True:
+            proc = await asyncio.create_subprocess_exec(
+                "riverctl", "--config-dir", config_dir,
+                "message", "stream", real_key,
+                "--subscribe", "--format", "json",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL
+            )
+            self._stream_proc = proc
 
             while True:
                 line = await proc.stdout.readline()
