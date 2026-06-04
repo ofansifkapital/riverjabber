@@ -127,11 +127,11 @@ the source code take effect without reinstalling.
 
 * Chat commands
 
-| Command  | Arguments | Description                                |
-|----------|-----------|--------------------------------------------|
-| join     | (none)    | Prompts for invite code and nickname        |
-| rooms    | (none)    | List all joined River rooms                 |
-| help     | (none)    | List available commands                     |
+| Command | Arguments | Description                          |
+|---------+-----------+--------------------------------------|
+| join    | (none)    | Prompts for invite code and nickname |
+| rooms   | (none)    | List all joined River rooms          |
+| help    | (none)    | List available commands              |
 
 The commands are sent as plain text messages to the gateway, without
 any leading slash or special prefix.  These commands also appear as
