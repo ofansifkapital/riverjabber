@@ -1,0 +1,20 @@
+# ~/.config/systemd/user/riverjabber.service
+[Unit]
+Description=Riverjabber — River/Freenet to XMPP Gateway
+After=prosody.service
+BindsTo=prosody.service
+PartOf=prosody.service
+
+[Service]
+Type=simple
+ExecStart=%h/.local/share/riverjabber/venv/bin/slidge \
+  --legacy-module riverjabber \
+  --jid riverjabber.localhost \
+  --secret component_secret \
+  --server 127.0.0.1 \
+  --port 5347 \
+  --home-dir %h/.local/share/riverjabber/slidge
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
