@@ -199,6 +199,14 @@ class RiverMUC(LegacyMUC):
                     nickname = data.get('nickname', '')
                     content = data.get('content', '')
 
+                    # If this message is a reply, prepend the quoted text
+                    # with "> " markers + double newline (D14).
+                    reply_to = data.get('reply_to')
+                    if reply_to:
+                        preview = reply_to.get('preview', '')
+                        if preview:
+                            content = f"> {preview}\n\n{content}"
+
                     # Echo suppression: compare full display name
                     my_member_id = getattr(self, '_my_member_id', None)
                     if my_member_id:

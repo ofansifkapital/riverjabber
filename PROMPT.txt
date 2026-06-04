@@ -416,6 +416,28 @@ Rationale:
     the XMPP archive, but adds significant complexity (~50+ LOC, state
     tracking, new failure modes) for marginal benefit.
 
+** D14: Reply-to rendering via "> " quote prefix
+When a River message includes a reply_to field (set when someone uses
+the River web UI reply button), the gateway prepends the replied-to
+text with "> " markers and a double newline before the message body:
+
+    > {reply_to.preview}
+
+    {content}
+
+This is a simple, client-agnostic approach.  It avoids implementing
+XEP-0461 (message replies/fastening) or XEP-0444 (message reactions),
+which have spotty client support and would require per-client testing.
+The "> " convention is universally understood by humans and is styled
+by some XMPP clients automatically.
+
+The reply_to.preview may have newlines stripped by riverctl (it is a
+single-line preview), but the quoted text remains readable as a
+single-line quote.
+
+Implemented in stream_from_river() — 4 lines, no new state or failure
+modes.
+
 * Roadmap (near-term)
 
 [X] Implement CmdJoin — accept River invite codes from within XMPP
@@ -462,6 +484,9 @@ Rationale:
     - On MUC join, the last 100 messages from the River ring buffer are replayed
       before live streaming begins
     - Design rationale: D13 in Design Decisions
+[X] Feat: Reply-to rendering via "> " quote prefix
+    - stream_from_river() prepends reply_to.preview with "> " + double newline
+    - Design rationale: D14 in Design Decisions
 [X] Maybe: Add systemd unit for riverjabber.py
     - After data directory decision is finalized
 [ ] Maybe: Attachment bridging (XEP-0367)
