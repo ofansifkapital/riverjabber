@@ -462,7 +462,7 @@ Rationale:
     - On MUC join, the last 100 messages from the River ring buffer are replayed
       before live streaming begins
     - Design rationale: D13 in Design Decisions
-[ ] Maybe: Add systemd unit for riverjabber.py
+[X] Maybe: Add systemd unit for riverjabber.py
     - After data directory decision is finalized
 [ ] Maybe: Attachment bridging (XEP-0367)
 [ ] Maybe: Reaction bridging (XEP-0444)
