@@ -390,6 +390,32 @@ riverctl --config-dir points to ~/.local/share/riverjabber directly.
 The slidge --home-dir points to ~/.local/share/riverjabber/slidge.
 See D9 in Design Decisions for rationale.
 
+** D13: History fill on room join via --initial-messages 100
+When stream_from_river() starts the riverctl message stream listener,
+it passes --initial-messages 100.  This replays the most recent 100
+displayable messages (non-deleted, non-action) from the River
+contract's recent_messages ring buffer before transitioning to live
+streaming.
+
+Rationale:
+  - River's default max_recent_messages is 100 (ring buffer).  Messages
+    beyond this cap are evicted from the contract and unrecoverable, so
+    replaying the full window guarantees zero message loss from the
+    gateway's perspective.
+  - If fewer than 100 messages exist (e.g., a new room with only 10),
+    riverctl handles this gracefully — it simply replays whatever is
+    available.
+  - The --initial-messages flag is compatible with --subscribe (the
+    subscribe_and_stream path uses saturating_sub and properly seeds
+    the seen-messages map before entering the live subscription loop).
+  - No XMPP-side deduplication is performed.  If the user closes and
+    reopens a room within the same gateway session, they will receive
+    the same 100 messages again.  This is harmless — XMPP clients
+    display duplicates gracefully, and the burst is small.
+  - Alternatives considered: XEP-0313 (MAM) would allow dedup against
+    the XMPP archive, but adds significant complexity (~50+ LOC, state
+    tracking, new failure modes) for marginal benefit.
+
 * Roadmap (near-term)
 
 [X] Implement CmdJoin — accept River invite codes from within XMPP
@@ -431,6 +457,11 @@ See D9 in Design Decisions for rationale.
       stream task and subprocess are killed, room removed from rooms.json
     - Slidge ships a LeaveGroup command that lists rooms and prompts
       confirmation before calling session.on_leave_group(legacy_id)
+[X] Feat: History fill on room join (--initial-messages 100)
+    - stream_from_river() now passes --initial-messages 100 to riverctl message stream
+    - On MUC join, the last 100 messages from the River ring buffer are replayed
+      before live streaming begins
+    - Design rationale: D13 in Design Decisions
 [ ] Maybe: Add systemd unit for riverjabber.py
     - After data directory decision is finalized
 [ ] Maybe: Attachment bridging (XEP-0367)

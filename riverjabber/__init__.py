@@ -178,6 +178,7 @@ class RiverMUC(LegacyMUC):
                 "riverctl", "--config-dir", config_dir,
                 "message", "stream", real_key,
                 "--subscribe", "--format", "json",
+                "--initial-messages", "100",
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL
             )
