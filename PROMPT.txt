@@ -637,3 +637,26 @@ Freenet node running on separate qube).
      success message handles this.
    - [RESOLVED in v0.1.1] DB crashes on new participant join events: see D11 for
      the fix (in-memory participant cache bypassing slidge's contact/participant DB).
+
+** XMPP client compatibility (v0.2.1)
+
+   +---------------+----------+--------------------------------+
+   | Client        | Status   | Notes                                       |
+   +---------------+----------+--------------------------------+
+   | Gajim         | ✅ Works | Basic messaging and MUC operations work.    |
+   |               |          | ⚠ The xmpp: link in the join reply triggers |
+   |               |          | a Gajim disco-info assertion bug.  Work-    |
+   |               |          | around: join MUC manually via Ctrl+N with   |
+   |               |          | the lowercased owner key JID.               |
+   +---------------+----------+--------------------------------+
+   | Profanity     | Untested | Should work — raw XMPP client, no disco-    |
+   |               |          | info dependency.  Tested briefly: connects, |
+   |               |          | registers, lists rooms.                     |
+   +---------------+----------+--------------------------------+
+   | jabber.el     | ❌ Broken| Crashes on roster IQ containing the gateway |
+   |               |          | component JID (riverjabber.localhost) with  |
+   |               |          | subscription="from".  Appears to be a race  |
+   |               |          | condition in jabber.el's roster processing, |
+   |               |          | not a riverjabber bug.  Bug reported to     |
+   |               |          | jabber.el maintainer (2026-06-04).          |
+   +---------------+----------+--------------------------------+
