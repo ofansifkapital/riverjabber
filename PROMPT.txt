@@ -709,16 +709,27 @@ Freenet node running on separate qube).
    |               | with care | ⚠ Cannot /msg a gateway component JID       |
    |               |           | (bare domain without @). Profanity's        |
    |               |           | parser blocks bare-domain messages as       |
-   |               |           | invalid.  Workaround: register via raw      |
-   |               |           | XML using /xmlconsole — send the XEP-0077   |
-   |               |           | stanza as a single unbroken line:           |
+   |               |           | invalid.                                    |
+   |               |           |                                             |
+   |               |           | Workaround A (if gateway already in         |
+   |               |           | roster): Open /xmlconsole and send a raw    |
+   |               |           | message stanza as a single unbroken line:   |
+   |               |           | <message type='chat' to='riverjabber.       |
+   |               |           | localhost'><body>ping</body></message>      |
+   |               |           | This opens a chat window in Profanity,      |
+   |               |           | after which normal messaging works.         |
+   |               |           |                                             |
+   |               |           | Workaround B (if gateway not in roster      |
+   |               |           | yet): Register via raw XML using            |
+   |               |           | /xmlconsole — send the XEP-0077 stanza as   |
+   |               |           | a single unbroken line:                     |
    |               |           | <iq type='set' to='riverjabber.localhost'   |
    |               |           | id='reg1'><query xmlns='jabber:iq:register' |
    |               |           | /></iq>                                     |
    |               |           | After registration, authorize mutual        |
    |               |           | presence (/sub allow + /sub request).       |
-   |               |           | Once registered, /msg to the gateway works  |
-   |               |           | normally and ad-hoc commands are usable.    |
+   |               |           | Then /msg to the gateway works normally     |
+   |               |           | and ad-hoc commands are usable.             |
    |               |           | Tested on live system (2026-06-04).         |
    +---------------+----------+--------------------------------+
    | jabber.el     | ❌ Broken| Crashes on roster IQ containing the gateway |
