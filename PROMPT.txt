@@ -731,6 +731,25 @@ Freenet node running on separate qube).
    |               |           | Then /msg to the gateway works normally     |
    |               |           | and ad-hoc commands are usable.             |
    |               |           | Tested on live system (2026-06-04).         |
+   |               |           |                                             |
+   |               |           | ⚠ /join MUST use the lowercased owner key.  |
+   |               |           | Freenet owner keys are case-sensitive       |
+   |               |           | base58 strings, but XMPP localparts are     |
+   |               |           | case-insensitive per RFC 7622 §3.1.         |
+   |               |           | Slidge's by_legacy_id() normalizes to       |
+   |               |           | lowercase, so /join must match the stored   |
+   |               |           | lowercased key.  Example:                   |
+   |               |           |   ❌ /join 4uNUKFzZQCnzo4K2...@riverjabber  |
+   |               |           |      (mixed case → chat window never opens) |
+   |               |           |   ✅ /join 4unukfzzqcnzo4k2...@riverjabber  |
+   |               |           |      (lowercase → chat window opens, 100    |
+   |               |           |       historical messages load correctly)    |
+   |               |           | The stream listener starts successfully      |
+   |               |           | either way: get_real_owner_key() performs a   |
+   |               |           | case-insensitive match against riverctl room   |
+   |               |           | list to recover the real key for the stream    |
+   |               |           | subprocess.  However, only the lowercased JID  |
+   |               |           | triggers the room window in Profanity.        |
    +---------------+----------+--------------------------------+
    | jabber.el     | ❌ Broken| Crashes on roster IQ containing the gateway |
    |               |          | component JID (riverjabber.localhost) with  |
