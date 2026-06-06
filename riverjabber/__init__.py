@@ -10,48 +10,65 @@ from slidge.command import Command, CommandAccess
 log = logging.getLogger(__name__)
 
 
-# --- HELPER FUNCTION ---
-async def get_real_owner_key(lowercase_key):
-    """Recovers the case-sensitive Freenet key from the lowercased XMPP address"""
-    config_dir = os.path.expanduser("~/.local/share/riverjabber")
+# --- HELPER FUNCTIONS ---
+
+CONFIG_DIR = os.path.expanduser("~/.local/share/riverjabber")
+
+
+async def _riverctl_room_list():
+    """Run riverctl room list and return parsed (owner_key, room_name) pairs."""
     proc = await asyncio.create_subprocess_exec(
-        "riverctl", "--config-dir", config_dir, "room", "list",
+        "riverctl", "--config-dir", CONFIG_DIR, "room", "list",
         stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE
+        stderr=asyncio.subprocess.PIPE,
     )
     stdout, _ = await proc.communicate()
 
+    rooms = []
+    current_name = None
+
     for line in stdout.decode().split('\n'):
         line = line.strip()
-        if "owner key:" in line.lower():
+        if line.startswith("Room:"):
+            current_name = line.split(":", 1)[1].strip()
+        elif "owner key:" in line.lower() and current_name:
             real_key = line.split(":", 1)[1].strip()
-            if real_key.lower() == lowercase_key.lower():
-                return real_key
+            rooms.append((real_key, current_name))
+            current_name = None  # reset for next room
+
+    return rooms
+
+
+async def get_real_owner_key(lowercase_key):
+    """Recover the case-sensitive Freenet key from the lowercased XMPP address."""
+    rooms = await _riverctl_room_list()
+    for real_key, _name in rooms:
+        if real_key.lower() == lowercase_key.lower():
+            return real_key
     return lowercase_key
+
+
+async def get_room_name(owner_key):
+    """Return the human-readable River room name for an owner key, or None."""
+    rooms = await _riverctl_room_list()
+    for real_key, name in rooms:
+        if real_key == owner_key:
+            return name
+    return None
 
 
 # --- PHASE 2: MUC & PUPPETEERING ---
 
 class RiverBookmarks(LegacyBookmarks):
     async def fill(self):
-        """Fetches joined rooms on login so Gajim knows they exist"""
-        config_dir = os.path.expanduser("~/.local/share/riverjabber")
-        proc = await asyncio.create_subprocess_exec(
-            "riverctl", "--config-dir", config_dir, "room", "list",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, _ = await proc.communicate()
+        """Fetches joined rooms on login so the client knows they exist"""
+        rooms = await _riverctl_room_list()
+        for real_key, room_name in rooms:
+            muc = await self.by_legacy_id(real_key.lower())
+            muc.name = room_name
 
-        for line in stdout.decode().split('\n'):
-            line = line.strip()
-            if "owner key:" in line.lower():
-                real_key = line.split(":", 1)[1].strip()
-                muc = await self.by_legacy_id(real_key.lower())
-                muc.name = f"Freenet ({real_key[:8]})"
-
-                # SLIDGE RULE #1: Do NOT start listeners here!
-                # Let Gajim initiate the connection when the user opens the chat.
+            # SLIDGE RULE #1: Do NOT start listeners here!
+            # Let the client initiate the connection when the user opens the chat.
 
 
 class RiverSession(BaseSession):
@@ -146,7 +163,9 @@ class RiverParticipant(LegacyParticipant):
 class RiverMUC(LegacyMUC):
     async def update_info(self):
         real_key = await get_real_owner_key(self.legacy_id)
-        self.name = f"Freenet ({real_key[:8]})"
+        room_name = await get_room_name(real_key)
+        if room_name:
+            self.name = room_name
 
     async def fill_participants(self):
         """
@@ -355,9 +374,12 @@ class CmdJoin(Command):
         if not owner_key:
             return f"✅ Invite accepted, but couldn't parse owner key.\n{stdout_text.strip()}"
 
-        # Step 2: Store the nickname in Room.user_nick
+        # Step 2: Store the nickname and room name
         muc = await session.bookmarks.by_legacy_id(owner_key.lower())
         muc.user_nick = nickname
+        room_name = await get_room_name(owner_key)
+        if room_name:
+            muc.name = room_name
 
         # Step 3: Discover our own member_id for precise echo suppression
         try:
