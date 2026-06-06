@@ -65,7 +65,7 @@ class RiverBookmarks(LegacyBookmarks):
         rooms = await _riverctl_room_list()
         for real_key, room_name in rooms:
             muc = await self.by_legacy_id(real_key.lower())
-            muc.name = room_name
+            muc.name = f"{room_name}.{real_key[:8]} (FNRiver)"
 
             # SLIDGE RULE #1: Do NOT start listeners here!
             # Let the client initiate the connection when the user opens the chat.
@@ -165,7 +165,7 @@ class RiverMUC(LegacyMUC):
         real_key = await get_real_owner_key(self.legacy_id)
         room_name = await get_room_name(real_key)
         if room_name:
-            self.name = room_name
+            self.name = f"{room_name}.{real_key[:8]} (FNRiver)"
 
     async def fill_participants(self):
         """
@@ -379,7 +379,7 @@ class CmdJoin(Command):
         muc.user_nick = nickname
         room_name = await get_room_name(owner_key)
         if room_name:
-            muc.name = room_name
+            muc.name = f"{room_name}.{real_key[:8]} (FNRiver)"
 
         # Step 3: Discover our own member_id for precise echo suppression
         try:
