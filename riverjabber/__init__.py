@@ -3,9 +3,11 @@ import asyncio
 import json
 import logging
 from slidge import BaseGateway, BaseSession
+from slidge.contact import LegacyRoster
 from slidge.group import LegacyMUC, LegacyParticipant
 from slidge.group.bookmarks import LegacyBookmarks
 from slidge.command import Command, CommandAccess
+from slixmpp.exceptions import XMPPError
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +60,29 @@ async def get_room_name(owner_key):
 
 
 # --- PHASE 2: MUC & PUPPETEERING ---
+
+class RiverRoster(LegacyRoster):
+    """Prevent slidge from auto-creating 1:1 contacts for room JIDs.
+
+    When XMPP clients send exploratory IQs (vCard, disco#info) to bare
+    room JIDs before joining, slidge's dispatcher routes them to the
+    Contact handler, which calls contacts.by_legacy_id() and lazily
+    creates a Contact with the room JID. That stray Contact then steals
+    all future disco#info responses, causing clients to show the
+    gateway's COMPONENT_NAME instead of the room name."""
+
+    async def jid_username_to_legacy_id(self, username):
+        raise XMPPError(
+            condition="item-not-found",
+            text="RiverJabber only supports MUCs, not 1:1 contacts.",
+        )
+
+    async def by_legacy_id(self, legacy_id):
+        raise XMPPError(
+            condition="item-not-found",
+            text="RiverJabber only supports MUCs.",
+        )
+
 
 class RiverBookmarks(LegacyBookmarks):
     async def fill(self):
@@ -313,6 +338,7 @@ class RiverGateway(BaseGateway):
     REGISTRATION_INSTRUCTIONS = "Click Register to link your account."
     REGISTRATION_FIELDS = []
 
+    ROSTER_CLASS = RiverRoster
     SESSION_CLASS = RiverSession
     ROOM_CLASS = RiverMUC
     PARTICIPANT_CLASS = RiverParticipant
