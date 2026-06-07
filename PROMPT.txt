@@ -489,6 +489,51 @@ modes.
     - Design rationale: D14 in Design Decisions
 [X] Maybe: Add systemd unit for riverjabber.py
     - After data directory decision is finalized
+** D15: Block 1:1 contact creation to prevent room name corruption
+(2026-06-06/07, with credit to Google Gemini AI for the fix approach)
+
+* Problem:
+  - After Profanity reconnect (without gateway restart), room names
+    showed "River/Freenet Bridge" (the gateway COMPONENT_NAME) instead
+    of the correct room name.
+  - Sending /info in Profanity also corrupted the displayed name by
+    triggering a disco#info query.
+  - Deleting room-JID records from the contact table temporarily fixed
+    it, but contacts were recreated during the join process.
+
+* Root Cause:
+  - XMPP clients send exploratory IQs (vCard, disco#info) to bare room
+    JIDs before/instead of sending MUC join presence.
+  - Slidge's dispatcher routes these to the Contact handler because the
+    JID lacks a /nickname resource.
+  - The Contact handler calls session.contacts.by_legacy_id(), which
+    lazily creates and commits a Contact record with the room JID.
+  - Once that stray Contact exists, contacts.by_jid_only_if_exists()
+    returns it before bookmarks.by_jid_only_if_exists() is ever checked.
+  - Disco#info then serves the Contact's identities (category="account"
+    /"pubsub", name="River/Freenet Bridge") instead of the MUC
+    identities (category="conference", correct room name).
+
+* Fix:
+  - Created RiverRoster (subclass of LegacyRoster) that blocks 1:1
+    contact resolution by raising XMPPError("item-not-found") in:
+    - jid_username_to_legacy_id(username): catches vCard/disco queries
+      to bare JIDs before a Contact is created
+    - by_legacy_id(legacy_id): catch-all for any other internal paths
+  - Linked RiverRoster via ROSTER_CLASS on RiverGateway.
+  - This is safe because riverjabber is MUC-only — there are no 1:1
+    chats in River (a "private chat" is just a room with 2 occupants).
+  - Dispatcher falls through to bookmarks lookup and returns the MUC
+    room with correct identities.
+
+* Files changed:
+  - riverjabber/__init__.py: Added RiverRoster class + ROSTER_CLASS
+
+* One-time cleanup:
+  - After deploying, run: sqlite3 DELETE FROM contact WHERE jid
+    LIKE '%riverjabber.localhost%' AND jid != 'admin@riverjabber.localhost'
+  - This purges existing stray contacts. They will not re-appear.
+
 [ ] Maybe: Attachment bridging (XEP-0367)
 [ ] Maybe: Reaction bridging (XEP-0444)
 
