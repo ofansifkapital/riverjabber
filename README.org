@@ -70,17 +70,7 @@ prosodyctl --verbose --config ~/.config/prosody/prosody.cfg.lua \
 Replace ~myuser~ and ~"your-password-here"~ with your desired XMPP
 username and password.
 
-** 6. Join a River room (optional, can also be done from XMPP later)
-
-If you want to join a River room directly via ~riverctl~ first:
-
-#+begin_src shell
-riverctl --config-dir ~/.local/share/riverjabber \
-  invite accept "<your-invite-code>" \
-  --nickname "your-nickname-here"
-#+end_src
-
-** 7. Set up Python virtual environment and install riverjabber
+** 6. Set up Python virtual environment and install riverjabber
 
 Create the venv under the data directory (separate from the repo) and
 install riverjabber as an editable package:
@@ -128,21 +118,16 @@ the source code take effect without reinstalling.
    The gateway replies with a series of questions:
    - "Invite code?" — you enter the River invite code you got from the
      Freenet quickstart page
-   - "Nickname?" — (optional) the nickname you want to use in this
-     River room.  If omitted, a default nickname is used.
-
-   The nickname is stored per-room, so you can use different
-   nicknames in different River rooms.
 
 5. Send ~rooms~ to list all joined River rooms.
 
 * Chat commands
 
-| Command | Arguments | Description                          |
-|---------+-----------+--------------------------------------|
-| join    | (none)    | Prompts for invite code and nickname |
-| rooms   | (none)    | List all joined River rooms          |
-| help    | (none)    | List available commands              |
+| Command | Arguments | Description                 |
+|---------+-----------+-----------------------------|
+| join    | (none)    | Prompts for invite code     |
+| rooms   | (none)    | List all joined River rooms |
+| help    | (none)    | List available commands     |
 
 The commands are sent as plain text messages to the gateway, without
 any leading slash or special prefix.  These commands also appear as
