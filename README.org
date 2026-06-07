@@ -111,7 +111,7 @@ the source code take effect without reinstalling.
 ** Connect your XMPP client
 
 1. Open your XMPP client and log in as ~myuser@localhost~ (the user
-   you registered in step 5), connecting to ~127.0.0.1~, port ~15222~
+   you registered in step 5), connecting to ~127.0.0.1~, port ~5222~
    (or whichever port Prosody serves — check ~prosody.cfg.lua~).
 
 2. Start a chat with ~riverjabber.localhost~ (the gateway component).
