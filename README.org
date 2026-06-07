@@ -1,5 +1,16 @@
 #+title: riverjabber — River/Freenet to XMPP Gateway
 
+*Warning!:* /AI ASSISTED CODE!/.  Even though I try to review every
+change the AI Agent makes to this repository, it is beyond my current
+python coding knowledge to evaluate the coding style and the design
+choices it makes.
+
+*Warning!:* /IT'S A HACK!/.  I am pretty much "satisficing" the
+solution.  And I am winging it, hacking solutions to the problems as
+they come along.
+
+-----
+
 riverjabber is a local XMPP gateway that bridges [[https://freenet.org/][Freenet River 2.0]]
 chat rooms to XMPP.  With it, you can participate in River chat rooms
 using any standard XMPP client (Gajim, jabber.el, etc.).
