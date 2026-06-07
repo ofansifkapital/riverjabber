@@ -152,6 +152,36 @@ human in the XMPP side of the room.
 
 For full design rationale, decisions, and roadmap, see [[file:PROMPT.txt]].
 
+* Roadmap
+
+** TODO document room joining process
+
+Explain the central design decision of assuming room-join-nick is
+automatically assumed to be the username of the xmpp user on the
+localhost prosody server.
+
+** TODO document setting up profanity client
+
+** TODO document setting up gajim client
+
+** TODO test on android 16
+
+Terminal app runs prosody, riverjabber and freenet daemon.  User joins
+with Conversations.im client.
+
+** WAITING document setting up jabber.el client
+
+Issue: https://codeberg.org/emacs-jabber/emacs-jabber/issues/151
+
+** TODO we should use full path for riverctl as ~/.cargo/bin/riverctl
+
+Instead of forcing user to ~cp~ the ~riverctl~ binary to their path,
+or to =~/.local/bin/= directory.
+
+** TODO we should start riverjabber gateway via its user systemd service
+
+And not with the commandline (current readme shows this).
+
 * License
 
 : AGPL-3.0-or-later
