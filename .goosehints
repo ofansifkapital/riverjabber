@@ -86,9 +86,10 @@ accordingly.
   branch for the user to review and merge.
 
 - The AI agent MUST use its own git identity for all commits.  This
-  SHALL be done using the per-command override method (NOT by changing
-  repo or global config), to ensure the agent's identity is stateless
-  and does not interfere with the user's configuration.
+  SHALL be done using git's per-command `-c` flag override method
+  (NOT by changing repo or global config, and NOT via environment
+  variables), to ensure the agent's identity is stateless and does
+  not interfere with the user's configuration.
 
   The agent identity is:
     GIT_AUTHOR_NAME="Goose Agent"
@@ -98,35 +99,21 @@ accordingly.
 
   The agent MUST NOT sign commits with the user's GPG key.  The
   agent SHALL always disable GPG signing on every git commit by
-  passing -c commit.gpgsign=false (or the GIT_COMMITTER_DATE env
-  var override is insufficient because GPG signing may be enabled
-  in the user's global git config).
+  passing -c commit.gpgsign=false (the env var override form is
+  insufficient because GPG signing may be enabled in the user's
+  global git config).
 
-  These MUST be set as environment variables on every git commit
-  command, e.g.:
-    GIT_AUTHOR_NAME="Goose Agent" GIT_AUTHOR_EMAIL="goose@agent.local" \
-      GIT_COMMITTER_NAME="Goose Agent" GIT_COMMITTER_EMAIL="goose@agent.local" \
-      git -c commit.gpgsign=false commit -m "feat: add rate limiting"
+  The agent SHALL use only the `git -c` flag form to set identity
+  and disable GPG signing, because the `-c` flag is passed directly
+  to the git binary and is reliable in all shell contexts (unlike
+  inline env var assignment, which is hit-or-miss with Goose).
 
-  Or equivalently via the git -c flag:
+  Required form for EVERY git commit:
     git -c user.name="Goose Agent" -c user.email="goose@agent.local" \
       -c commit.gpgsign=false \
       commit -m "feat: add rate limiting"
 
-  CAUTION: The inline env var assignment (VAR=val cmd) only applies
-  to that single command, NOT to subsequent commands in a shell chain.
-  When using && or ; to chain commands, the env vars MUST be repeated
-  on EVERY command that needs them — especially every `git commit`.
-
-  WRONG (env vars only apply to the first command, `git add`):
-    GIT_AUTHOR_NAME="Goose Agent" ... git add foo/ && git commit -m "..."
-
-  RIGHT (env vars repeated on each command that needs them):
-    GIT_AUTHOR_NAME="Goose Agent" ... git add foo/ && \
-    GIT_AUTHOR_NAME="Goose Agent" ... git commit -m "..."
-
-  The `git -c` flag form is immune to this problem because it is
-  passed as an argument to git itself rather than as a shell env var:
+  When chaining commands, repeat the `-c` flags on each git invocation:
     git -c user.name="Goose Agent" -c user.email="goose@agent.local" \
       -c commit.gpgsign=false \
       add foo/ && \
@@ -136,6 +123,8 @@ accordingly.
 
   The agent MUST NOT use `git config user.name` or `git config
   user.email` to change the repository's persistent configuration.
+  The agent MUST NOT use GIT_AUTHOR_NAME / GIT_COMMITTER_NAME
+  environment variables for git identity.
 
 - Before committing, the agent SHALL verify the branch is a
   `goose/<slug>` branch.  If on master/main, it MUST refuse to commit
