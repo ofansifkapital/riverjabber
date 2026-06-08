@@ -405,7 +405,7 @@ class CmdJoin(Command):
         muc.user_nick = nickname
         room_name = await get_room_name(owner_key)
         if room_name:
-            muc.name = f"{room_name}.{real_key[:8]} (FNRiver)"
+            muc.name = f"{room_name}.{owner_key[:8]} (FNRiver)"
 
         # Step 3: Discover our own member_id for precise echo suppression
         try:
