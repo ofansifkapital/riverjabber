@@ -428,14 +428,19 @@ class CmdRooms(Command):
     ACCESS = CommandAccess.USER
 
     async def run(self, session, ifrom, *args, **kwargs):
-        config_dir = os.path.expanduser("~/.local/share/riverjabber")
-        proc = await asyncio.create_subprocess_exec(
-            "riverctl", "--config-dir", config_dir, "room", "list",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await proc.communicate()
+        try:
+            rooms = await _riverctl_room_list()
+        except Exception:
+            return "Error fetching rooms."
 
-        if proc.returncode == 0:
-            return stdout.decode().strip()
-        return "Error fetching rooms."
+        if not rooms:
+            return "No joined rooms."
+
+        lines = [f"{len(rooms)} room(s) found:", ""]
+        for real_key, room_name in rooms:
+            lower_key = real_key.lower()
+            lines.append(f"  {room_name}")
+            lines.append(f"    Join: xmpp:{lower_key}@riverjabber.localhost?join")
+            lines.append(f"    Owner key: {real_key}")
+
+        return "\n".join(lines)

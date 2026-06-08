@@ -534,6 +534,74 @@ modes.
     LIKE '%riverjabber.localhost%' AND jid != 'admin@riverjabber.localhost'
   - This purges existing stray contacts. They will not re-appear.
 
+** D16: Content-hash echo suppression (replaces nickname-based suppression)
+
+* Rationale:
+  - The previous nickname/member_id-based echo suppression (from D2,
+    Step 4) had two problems:
+    1. It suppressed the user's own messages during history replay
+       (--initial-messages 100), creating "holes" in the replayed
+       conversation where only replies to the user's messages were
+       visible.
+    2. It required discovering the user's member_id via riverctl
+       member list at join time (a subprocess call that could fail).
+  - The content-hash approach is simpler and more precise: instead of
+    asking "does this message look like it came from me (same
+    nickname)?", we ask "did I just send this exact content?"
+
+* Implementation:
+  - RiverSession._sent_hashes: dict mapping legacy_id → set of
+    hash(content).  An in-memory store of messages the gateway
+    recently sent.
+  - In on_text(): stash hash(text) before spawning the riverctl send
+    subprocess.  Discard the hash if the send fails.
+  - In stream_from_river(): replace the ~15-line nickname/member_id
+    comparison block with a single hash lookup:
+      content_hash = hash(content)
+      if content_hash in session._sent_hashes.get(legacy_id, set()):
+          discard(content_hash)
+          continue
+  - The hash is discarded on match so we don't suppress future
+    messages with identical content from other authors.
+
+* Consequences:
+  - History replay messages are NEVER suppressed because they were
+    sent in past gateway sessions and their hashes are not in the
+    current session's _sent_hashes set.
+  - No more subprocess call at join time to discover member_id.
+    Removed ~30 lines from CmdJoin._do_join() (Step 3).
+  - No more fallback mode, _echo_fallback_logged, or _my_member_id.
+    ~15 lines removed from stream_from_river().
+  - Net: ~35 lines removed, ~10 added.  Code is simpler.
+  - Edge case: after gateway restart, the first live echo of the
+    user's message is not suppressed (the hash was set in a previous
+    session).  This is a single message and is harmless.
+  - Memory: the _sent_hashes set only grows when messages are sent and
+    shrinks when echoes arrive.  Steady state: 0-3 entries.  Worst
+    case (stream dead): thousands of ints before anyone notices.
+
+** D17: Improved rooms command output with clickable join links
+
+* Problem:
+  - CmdRooms previously dumped raw riverctl room list output, which
+    showed mixed-case owner keys.  Profanity's /join command requires
+    the lowercased key (XMPP localparts are case-insensitive, and
+    slidge normalizes to lowercase).  Gajim users needed to manually
+    construct an xmpp: link.
+  - Users had to manually lowercase the key or construct the JID.
+
+* Fix:
+  - CmdRooms now uses _riverctl_room_list() (the already-existing
+    parser) instead of spawning a raw subprocess.
+  - Output format for each room:
+      RoomName
+        Join: xmpp:<lowercased_key>@riverjabber.localhost?join
+        Owner key: <original_mixed_case_key>
+  - Gajim users click the xmpp: link.  Profanity users copy-paste
+    the lowercased key from the link.
+  - The original mixed-case key is still shown for reference (useful
+    for riverctl commands).
+
 [ ] Maybe: Attachment bridging (XEP-0367)
 [ ] Maybe: Reaction bridging (XEP-0444)
 
