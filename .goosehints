@@ -96,14 +96,21 @@ accordingly.
     GIT_COMMITTER_NAME="Goose Agent"
     GIT_COMMITTER_EMAIL="goose@agent.local"
 
+  The agent MUST NOT sign commits with the user's GPG key.  The
+  agent SHALL always disable GPG signing on every git commit by
+  passing -c commit.gpgsign=false (or the GIT_COMMITTER_DATE env
+  var override is insufficient because GPG signing may be enabled
+  in the user's global git config).
+
   These MUST be set as environment variables on every git commit
   command, e.g.:
     GIT_AUTHOR_NAME="Goose Agent" GIT_AUTHOR_EMAIL="goose@agent.local" \
       GIT_COMMITTER_NAME="Goose Agent" GIT_COMMITTER_EMAIL="goose@agent.local" \
-      git commit -m "feat: add rate limiting"
+      git -c commit.gpgsign=false commit -m "feat: add rate limiting"
 
   Or equivalently via the git -c flag:
     git -c user.name="Goose Agent" -c user.email="goose@agent.local" \
+      -c commit.gpgsign=false \
       commit -m "feat: add rate limiting"
 
   CAUTION: The inline env var assignment (VAR=val cmd) only applies
@@ -121,8 +128,10 @@ accordingly.
   The `git -c` flag form is immune to this problem because it is
   passed as an argument to git itself rather than as a shell env var:
     git -c user.name="Goose Agent" -c user.email="goose@agent.local" \
+      -c commit.gpgsign=false \
       add foo/ && \
     git -c user.name="Goose Agent" -c user.email="goose@agent.local" \
+      -c commit.gpgsign=false \
       commit -m "..."
 
   The agent MUST NOT use `git config user.name` or `git config
