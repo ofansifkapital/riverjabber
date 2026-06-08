@@ -103,6 +103,11 @@ class RiverSession(BaseSession):
         # Track stream tasks and subprocesses keyed by lowercased room legacy_id
         self._stream_tasks = {}
         self._stream_procs = {}
+        # Content-hash echo suppression: messages sent via on_text() are stashed
+        # here so their echoes can be suppressed when they arrive on the stream.
+        # History replay messages are never suppressed because they were sent in
+        # past sessions and their hashes are not in this set.
+        self._sent_hashes = {}  # legacy_id → set of hash(content)
 
     async def login(self, psw=None):
         return "Connected to River Gateway successfully!"
@@ -111,6 +116,12 @@ class RiverSession(BaseSession):
         """Outgoing: Gajim -> River Gateway -> riverctl send"""
         config_dir = os.path.expanduser("~/.local/share/riverjabber")
         real_key = await get_real_owner_key(chat.legacy_id)
+
+        # Stash content hash BEFORE sending so the echo can be suppressed
+        # when it arrives on the stream.  This prevents a race: if we
+        # stashed after the subprocess, the echo might arrive first.
+        content_hash = hash(text)
+        self._sent_hashes.setdefault(chat.legacy_id, set()).add(content_hash)
 
         proc = await asyncio.create_subprocess_exec(
             "riverctl", "--config-dir", config_dir,
@@ -121,6 +132,8 @@ class RiverSession(BaseSession):
         stdout, stderr = await proc.communicate()
 
         if proc.returncode != 0:
+            # Send failed — the message will never echo, so discard the hash
+            self._sent_hashes.get(chat.legacy_id, set()).discard(content_hash)
             log.error(f"Failed to send message: {stderr.decode()}")
             raise Exception(f"River failed to send: {stderr.decode().strip()}")
 
@@ -251,25 +264,17 @@ class RiverMUC(LegacyMUC):
                         if preview:
                             content = f"> {preview}\n\n{content}"
 
-                    # Echo suppression: compare full display name
-                    my_member_id = getattr(self, '_my_member_id', None)
-                    if my_member_id:
-                        # Precise mode: compare nickname.member_id
-                        my_full = f"{self.user_nick}.{my_member_id}"
-                        display_name = f"{nickname}.{author_key[:8]}"
-                        if display_name == my_full:
-                            continue
-                    else:
-                        # Fallback mode: compare raw nickname only; log once per room
-                        if not hasattr(self, '_echo_fallback_logged'):
-                            log.warning(
-                                "Echo suppression in fallback mode for room %s "
-                                "(no _my_member_id available); comparing raw nickname only",
-                                self.legacy_id
-                            )
-                            self._echo_fallback_logged = True
-                        if nickname == self.user_nick:
-                            continue
+                    # Content-hash echo suppression: suppress only messages
+                    # the gateway itself sent via on_text().  History replay
+                    # messages from past sessions are never suppressed because
+                    # their hashes are not in the sent set.
+                    content_hash = hash(content)
+                    room_hashes = self.session._sent_hashes.get(
+                        self.legacy_id, set()
+                    )
+                    if content_hash in room_hashes:
+                        room_hashes.discard(content_hash)
+                        continue
 
                     # Handle system messages (join/leave) before participant lookup
                     # to avoid DB crashes from duplicate participant inserts.
@@ -368,7 +373,7 @@ class CmdJoin(Command):
         return await self._do_join(session, invite_code, nickname)
 
     async def _do_join(self, session, invite_code, nickname):
-        """Execute the actual join: accept invite, store nickname, discover member_id."""
+        """Execute the actual join: accept invite, store nickname, update room name."""
         if not invite_code:
             return "Error: invite code is required."
 
@@ -406,40 +411,6 @@ class CmdJoin(Command):
         room_name = await get_room_name(owner_key)
         if room_name:
             muc.name = f"{room_name}.{owner_key[:8]} (FNRiver)"
-
-        # Step 3: Discover our own member_id for precise echo suppression
-        try:
-            member_proc = await asyncio.create_subprocess_exec(
-                "riverctl", "--config-dir", config_dir,
-                "member", "list", owner_key, "--format", "json",
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
-            )
-            member_stdout, member_stderr = await member_proc.communicate()
-
-            if member_proc.returncode == 0 and member_stdout:
-                members = json.loads(member_stdout.decode())
-                # member list output may be a list or a dict with a "members" key
-                if isinstance(members, list):
-                    member_list = members
-                elif isinstance(members, dict):
-                    member_list = members.get("members", [])
-                else:
-                    member_list = []
-
-                for m in member_list:
-                    if m.get("nickname") == nickname:
-                        muc._my_member_id = m.get("member_id")
-                        log.info(
-                            f"Discovered member_id={muc._my_member_id} for nickname={nickname}"
-                        )
-                        break
-                else:
-                    muc._my_member_id = None
-                    log.warning(f"No member entry found for nickname={nickname}")
-        except Exception as e:
-            muc._my_member_id = None
-            log.warning(f"Failed to discover member_id: {e}")
 
         return (
             f"✅ Joined room successfully!\n"
