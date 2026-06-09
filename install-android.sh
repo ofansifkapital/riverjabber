@@ -154,13 +154,12 @@ sleep 1
 
 echo "==> Checking XMPP user '${XMPP_USER}' on localhost..."
 
-# Check if the user already exists by attempting credentials check.
-# prosodyctl check_credentials returns 0 if credentials are valid.
-# We use a dummy password just to test existence — if it fails with
-# "The account does not exist" we know we need to create it.
+# Check if the user already exists via prosodyctl shell.
+# We need mod_admin_shell enabled for this (added to prosody.cfg.lua).
+# shell user list localhost outputs one user per line; we grep for our user.
 if prosodyctl --config "${HOME}/.config/prosody/prosody.cfg.lua" \
-    check_credentials "${XMPP_USER}" localhost "${XMPP_PASS}" \
-    >/dev/null 2>&1; then
+    shell user list localhost \
+    2>/dev/null | grep -qFx "${XMPP_USER}"; then
     echo "    User '${XMPP_USER}' already exists, skipping creation."
 else
     echo "    Creating XMPP user '${XMPP_USER}' with password '${XMPP_PASS}'..."

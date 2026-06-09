@@ -10,8 +10,13 @@ log = {
 }
 
 modules_enabled = {
-    "roster", "saslauth", "dialback", "disco", "ping", "time", "uptime"
+    "roster", "saslauth", "dialback", "disco", "ping", "time", "uptime",
+    "admin_shell"
 }
+
+-- Allow prosodyctl shell commands from localhost (for user management)
+admin_shell_muc = false
+admin_shell_admins = {}
 
 -- Disable Server-to-Server and forced TLS for a purely local loopback
 modules_disabled = { "s2s" }
