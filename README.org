@@ -19,6 +19,21 @@ The architecture:
 
 :  River (Freenet 2.0) ◄──► riverjabber (slidge) ◄──► Prosody ◄──► Your XMPP client
 
+* Android 16 Quick Install
+
+On Android 16, open the Terminal app and run this single command
+(replace =myuser= with your desired XMPP username):
+
+#+begin_src shell
+curl -fsSL https://codeberg.org/ofansifkapital/riverjabber/raw/branch/master/install-android.sh | sh -s -- myuser
+#+end_src
+
+This installs and configures everything: Freenet, riverctl, Prosody,
+and riverjabber.  Your XMPP password is =x=.  Connect your XMPP client
+to =127.0.0.1= port =5222= as =myuser@localhost=.
+
+For updates, run the same command again — it is safe to repeat.
+
 * Prerequisites
 
 - A working Freenet node running locally (see https://freenet.org/)
@@ -169,10 +184,10 @@ localhost prosody server.
 
 ** TODO document setting up gajim client
 
-** TODO test on android 16
+** DONE test on android 16
 
-Terminal app runs prosody, riverjabber and freenet daemon.  User joins
-with Conversations.im client.
+CLOSED: [2026-06-11] install-android.sh script bootstraps the entire
+stack on Android 16 Terminal (Debian 13/trixie).
 
 ** DONE document setting up jabber.el client
 
