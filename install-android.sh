@@ -43,6 +43,16 @@ CARGO_BIN_DIR="${HOME}/.cargo/bin"
 VENV_DIR="${HOME}/.local/share/riverjabber/venv"
 
 # ---------------------------------------------------------------------------
+# Step 0: Update the base system
+# ---------------------------------------------------------------------------
+
+echo "==> Updating system packages..."
+sudo DEBIAN_FRONTEND=noninteractive apt update
+sudo DEBIAN_FRONTEND=noninteractive apt upgrade -y
+sudo apt autoremove -y
+echo ""
+
+# ---------------------------------------------------------------------------
 # Step 1: Clone or update the riverjabber repository
 # ---------------------------------------------------------------------------
 
@@ -63,7 +73,6 @@ echo ""
 # ---------------------------------------------------------------------------
 
 echo "==> Installing system packages..."
-sudo apt update
 sudo apt install -y prosody/trixie-backports python3-venv rustup curl git
 echo ""
 
