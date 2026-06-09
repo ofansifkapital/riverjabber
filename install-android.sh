@@ -2,10 +2,10 @@
 #
 # install-android.sh — Install/update riverjabber on Android 16 (Debian 13/trixie)
 #
-# Usage: ./install-android.sh <xmpp_username>
+# Usage: ./install-android.sh [xmpp_username]
 #
 # Arguments:
-#   $1 — XMPP username to create on the local Prosody server (if not existing).
+#   $1 — XMPP username to create on the local Prosody server (default: "Anonymous").
 #        The password is always set to "x".
 #
 # This script can be run for both fresh installs and updates.
@@ -16,20 +16,10 @@
 set -eu
 
 # ---------------------------------------------------------------------------
-# Validate arguments
+# Parse arguments (default: "Anonymous")
 # ---------------------------------------------------------------------------
 
-usage() {
-    echo "Usage: ${0} <xmpp_username>" >&2
-    exit 1
-}
-
-if [ "${1:-}" = "" ]; then
-    echo "Error: XMPP username is required." >&2
-    usage
-fi
-
-XMPP_USER="${1}"
+XMPP_USER="${1:-Anonymous}"
 XMPP_PASS="x"
 
 # ---------------------------------------------------------------------------
