@@ -88,17 +88,20 @@ the source code take effect without reinstalling.
 
 * Usage
 
-** Start riverjabber gateway
+** Deploy and start riverjabber gateway
+
+Install the systemd service unit and start the gateway:
 
 #+begin_src shell
-~/.local/share/riverjabber/venv/bin/slidge \
-  --legacy-module riverjabber \
-  --jid riverjabber.localhost \
-  --secret component_secret \
-  --server 127.0.0.1 \
-  --port 5347 \
-  --home-dir ~/.local/share/riverjabber/slidge
+cp --verbose riverjabber.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now riverjabber.service
+systemctl --user status --no-pager -l riverjabber.service
 #+end_src
+
+The gateway runs as a user systemd service, starts automatically on
+login, and restarts on failure.  See =riverjabber.service= for the
+service definition.
 
 ** Connect your XMPP client
 
@@ -171,18 +174,34 @@ localhost prosody server.
 Terminal app runs prosody, riverjabber and freenet daemon.  User joins
 with Conversations.im client.
 
-** WAITING document setting up jabber.el client
+** DONE document setting up jabber.el client
 
-Issue: https://codeberg.org/emacs-jabber/emacs-jabber/issues/151
+CLOSED: [2026-06-11] Upstream issue resolved by jabber.el maintainer.
+jabber.el now connects to local Prosody without roster-related crashes.
 
 ** DONE we should use full path for riverctl as ~/.cargo/bin/riverctl
 
 CLOSED: [2026-06-11] Now defaults to =~/.cargo/bin/riverctl=; user can
 override via =RIVERCTL_PATH= environment variable.
 
-** TODO we should start riverjabber gateway via its user systemd service
+** DONE we should start riverjabber gateway via its user systemd service
 
-And not with the commandline (current readme shows this).
+CLOSED: [2026-06-11] README now documents =systemctl --user= flow via
+=riverjabber.service=.
+
+* Won't Do
+
+** Reactions (XEP-0444)
+
+River supports reactions (=riverctl= sends them in the JSONL stream),
+but bridging them to XMPP is not a priority.  Reactions are silently
+dropped.
+
+** Attachments (XEP-0367)
+
+River does not currently support file attachments.  If it does in the
+future, the gateway should at most display a clickable link to download
+the file.
 
 * License
 
