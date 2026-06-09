@@ -64,7 +64,7 @@ echo ""
 
 echo "==> Installing system packages..."
 sudo apt update
-sudo apt install -y prosody/trixie-backports python3-venv rustup curl
+sudo apt install -y prosody/trixie-backports python3-venv rustup curl git
 echo ""
 
 # ---------------------------------------------------------------------------
@@ -88,7 +88,14 @@ echo ""
 echo "==> Installing/updating Freenet daemon..."
 # The Freenet install script asks "Should I enable the user level systemd
 # service for freenet [y/N]".  Answer "y" to enable the service.
-yes y | curl -fsSL https://freenet.org/install.sh | sh
+#
+# Run in a subshell with set +e because Freenet's install.sh uses
+# non-zero exit codes for non-fatal conditions (e.g., "already
+# installed" detection) which would abort our script under set -e.
+echo "y" | (
+    set +e
+    curl -fsSL https://freenet.org/install.sh | sh
+)
 echo ""
 
 # ---------------------------------------------------------------------------
