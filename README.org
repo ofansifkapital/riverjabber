@@ -21,16 +21,19 @@ The architecture:
 
 * Android 16 Quick Install
 
-On Android 16, open the Terminal app and run this single command
-(replace =myuser= with your desired XMPP username):
+On Android 16, open the Terminal app and run this single command:
 
 #+begin_src shell
-curl -fsSL https://codeberg.org/ofansifkapital/riverjabber/raw/branch/master/install-android.sh | sh -s -- myuser
+curl -fsSL https://codeberg.org/ofansifkapital/riverjabber/raw/branch/master/install-android.sh | sh
 #+end_src
 
 This installs and configures everything: Freenet, riverctl, Prosody,
-and riverjabber.  Your XMPP password is =x=.  Connect your XMPP client
-to =127.0.0.1= port =5222= as =myuser@localhost=.
+and riverjabber.  Your XMPP username defaults to =Anonymous= and your
+password is =x=.  Connect your XMPP client to =127.0.0.1= port =5222=
+as =Anonymous@localhost=.
+
+To choose a different username, pass it as an argument:
+=curl ... | sh -s -- myuser=.
 
 For updates, run the same command again — it is safe to repeat.
 
