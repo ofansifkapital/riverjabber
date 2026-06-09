@@ -422,7 +422,8 @@ class CmdJoin(Command):
             return f"❌ Failed to accept invite:\n{stderr.decode().strip()}"
 
         # Parse the output to find the owner key.
-        owner_key = _parse_owner_key_from_invite_output(stdout.decode())
+        stdout_text = stdout.decode()
+        owner_key = _parse_owner_key_from_invite_output(stdout_text)
 
         if not owner_key:
             return f"✅ Invite accepted, but couldn't parse owner key.\n{stdout_text.strip()}"
