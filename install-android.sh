@@ -1,15 +1,17 @@
 #!/bin/sh
 #
-# install-android.sh — Install riverjabber on Android 16 (Debian 13/trixie)
+# install-android.sh — Install/update riverjabber on Android 16 (Debian 13/trixie)
 #
 # Usage: ./install-android.sh <xmpp_username>
 #
 # Arguments:
-#   $1 — XMPP username to create on the local Prosody server.
-#        The user will be prompted for a password during registration.
+#   $1 — XMPP username to create on the local Prosody server (if not existing).
+#        The password is always set to "x".
 #
-# This script assumes it is run from the root of the riverjabber repository.
-# It requires sudo access to install system packages.
+# This script can be run for both fresh installs and updates.
+# It is safe to run multiple times.
+#
+# Requires: sudo access, curl, git.
 
 set -eu
 
@@ -18,7 +20,7 @@ set -eu
 # ---------------------------------------------------------------------------
 
 usage() {
-    echo "Usage: $0 <xmpp_username>" >&2
+    echo "Usage: ${0} <xmpp_username>" >&2
     exit 1
 }
 
@@ -28,48 +30,99 @@ if [ "${1:-}" = "" ]; then
 fi
 
 XMPP_USER="${1}"
+XMPP_PASS="x"
 
 # ---------------------------------------------------------------------------
-# Paths (all relative to HOME, as the script runs as a normal user)
+# Paths
 # ---------------------------------------------------------------------------
 
-HOME_DIR="${HOME}"
-REPO_DIR="$(pwd)"
-VENV_DIR="${HOME_DIR}/.local/share/riverjabber/venv"
+GITS_DIR="${HOME}/.local/gits"
+REPO_DIR="${GITS_DIR}/riverjabber"
+REPO_URL="https://codeberg.org/ofansifkapital/riverjabber.git"
+CARGO_BIN_DIR="${HOME}/.cargo/bin"
+VENV_DIR="${HOME}/.local/share/riverjabber/venv"
 
 # ---------------------------------------------------------------------------
-# Step 1: Install prosody from trixie-backports + python3-venv
+# Step 1: Clone or update the riverjabber repository
 # ---------------------------------------------------------------------------
 
-echo "==> Installing prosody/trixie-backports and python3-venv..."
-sudo apt update
-sudo apt install prosody/trixie-backports python3-venv -y
+echo "==> Setting up riverjabber repository..."
+mkdir -p "${GITS_DIR}"
+
+if [ -d "${REPO_DIR}/.git" ]; then
+    echo "    Repository exists, pulling latest changes..."
+    git -C "${REPO_DIR}" pull
+else
+    echo "    Cloning repository..."
+    git clone "${REPO_URL}" "${REPO_DIR}"
+fi
 echo ""
 
 # ---------------------------------------------------------------------------
-# Step 2: Create required directories
+# Step 2: Install system packages
+# ---------------------------------------------------------------------------
+
+echo "==> Installing system packages..."
+sudo apt update
+sudo apt install -y prosody/trixie-backports python3-venv rustup curl
+echo ""
+
+# ---------------------------------------------------------------------------
+# Step 3: Install/update rustup toolchain and symlink rust tools
+# ---------------------------------------------------------------------------
+
+echo "==> Setting up Rust toolchain..."
+rustup default stable
+
+mkdir -p "${CARGO_BIN_DIR}"
+for tool in cargo rustc rustfmt rustdoc clippy-driver cargo-clippy; do
+    # rustup acts as a proxy: when invoked as "cargo" it runs cargo, etc.
+    ln --symbolic --verbose --force /usr/bin/rustup "${CARGO_BIN_DIR}/${tool}"
+done
+echo ""
+
+# ---------------------------------------------------------------------------
+# Step 4: Install/update Freenet daemon
+# ---------------------------------------------------------------------------
+
+echo "==> Installing/updating Freenet daemon..."
+# The Freenet install script asks "Should I enable the user level systemd
+# service for freenet [y/N]".  Answer "y" to enable the service.
+yes y | curl -fsSL https://freenet.org/install.sh | sh
+echo ""
+
+# ---------------------------------------------------------------------------
+# Step 5: Install/update riverctl via cargo
+# ---------------------------------------------------------------------------
+
+echo "==> Installing/updating riverctl..."
+"${CARGO_BIN_DIR}/cargo" install riverctl
+echo ""
+
+# ---------------------------------------------------------------------------
+# Step 6: Create required directories
 # ---------------------------------------------------------------------------
 
 echo "==> Creating directories..."
 mkdir --verbose --parents \
-    "${HOME_DIR}/.config/prosody" \
-    "${HOME_DIR}/.config/prosody/certs" \
-    "${HOME_DIR}/.local/share/prosody" \
-    "${HOME_DIR}/.config/systemd/user" \
-    "${HOME_DIR}/.local/share/riverjabber"
+    "${HOME}/.config/prosody" \
+    "${HOME}/.config/prosody/certs" \
+    "${HOME}/.local/share/prosody" \
+    "${HOME}/.config/systemd/user" \
+    "${HOME}/.local/share/riverjabber"
 echo ""
 
 # ---------------------------------------------------------------------------
-# Step 3: Deploy Prosody config and user-level service unit
+# Step 7: Deploy Prosody config and user-level service unit
 # ---------------------------------------------------------------------------
 
 echo "==> Deploying prosody.cfg.lua..."
 cp --verbose "${REPO_DIR}/prosody.cfg.lua" \
-    "${HOME_DIR}/.config/prosody/prosody.cfg.lua"
+    "${HOME}/.config/prosody/prosody.cfg.lua"
 
 echo "==> Deploying prosody.service..."
 cp --verbose "${REPO_DIR}/prosody.service" \
-    "${HOME_DIR}/.config/systemd/user/prosody.service"
+    "${HOME}/.config/systemd/user/prosody.service"
 
 echo "==> Enabling and starting prosody.service..."
 systemctl --user daemon-reload
@@ -80,17 +133,28 @@ echo ""
 sleep 1
 
 # ---------------------------------------------------------------------------
-# Step 4: Create the XMPP user account
+# Step 8: Create the XMPP user account (if it doesn't already exist)
 # ---------------------------------------------------------------------------
 
-echo "==> Creating XMPP user '${XMPP_USER}' on localhost..."
-echo "    Enter a password for ${XMPP_USER}@localhost:"
-prosodyctl --verbose --config "${HOME_DIR}/.config/prosody/prosody.cfg.lua" \
-    register "${XMPP_USER}" localhost
+echo "==> Checking XMPP user '${XMPP_USER}' on localhost..."
+
+# Check if the user already exists by attempting credentials check.
+# prosodyctl check_credentials returns 0 if credentials are valid.
+# We use a dummy password just to test existence — if it fails with
+# "The account does not exist" we know we need to create it.
+if prosodyctl --config "${HOME}/.config/prosody/prosody.cfg.lua" \
+    check_credentials "${XMPP_USER}" localhost "${XMPP_PASS}" \
+    >/dev/null 2>&1; then
+    echo "    User '${XMPP_USER}' already exists, skipping creation."
+else
+    echo "    Creating XMPP user '${XMPP_USER}' with password '${XMPP_PASS}'..."
+    prosodyctl --verbose --config "${HOME}/.config/prosody/prosody.cfg.lua" \
+        register "${XMPP_USER}" localhost "${XMPP_PASS}"
+fi
 echo ""
 
 # ---------------------------------------------------------------------------
-# Step 5: Set up Python virtual environment and install riverjabber
+# Step 9: Set up Python virtual environment and install riverjabber
 # ---------------------------------------------------------------------------
 
 echo "==> Creating Python virtual environment..."
@@ -101,12 +165,12 @@ echo "==> Installing riverjabber (editable install)..."
 echo ""
 
 # ---------------------------------------------------------------------------
-# Step 6: Deploy and start riverjabber gateway service
+# Step 10: Deploy and start riverjabber gateway service
 # ---------------------------------------------------------------------------
 
 echo "==> Deploying riverjabber.service..."
 cp --verbose "${REPO_DIR}/riverjabber.service" \
-    "${HOME_DIR}/.config/systemd/user/riverjabber.service"
+    "${HOME}/.config/systemd/user/riverjabber.service"
 
 echo "==> Enabling and starting riverjabber.service..."
 systemctl --user daemon-reload
@@ -125,6 +189,6 @@ echo ""
 echo "Riverjabber status:"
 systemctl --user status --no-pager -l riverjabber.service 2>&1 | head -5
 echo ""
-echo "Your XMPP account: ${XMPP_USER}@localhost"
+echo "Your XMPP account: ${XMPP_USER}@localhost  (password: ${XMPP_PASS})"
 echo "Connect your XMPP client to 127.0.0.1 port 5222."
 echo "Then chat with riverjabber.localhost to register with the gateway."
