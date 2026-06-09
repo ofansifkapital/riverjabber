@@ -20,19 +20,14 @@ RIVERCTL_PATH = os.environ.get(
 )
 
 
-async def _riverctl_room_list():
-    """Run riverctl room list and return parsed (owner_key, room_name) pairs."""
-    proc = await asyncio.create_subprocess_exec(
-        RIVERCTL_PATH, "--config-dir", CONFIG_DIR, "room", "list",
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    stdout, _ = await proc.communicate()
+def _parse_room_list_output(output_text):
+    """Parse ``riverctl room list`` output into (owner_key, room_name) pairs.
 
+    Extracted as a pure function so it can be tested without a subprocess."""
     rooms = []
     current_name = None
 
-    for line in stdout.decode().split('\n'):
+    for line in output_text.split('\n'):
         line = line.strip()
         if line.startswith("Room:"):
             current_name = line.split(":", 1)[1].strip()
@@ -42,6 +37,17 @@ async def _riverctl_room_list():
             current_name = None  # reset for next room
 
     return rooms
+
+
+async def _riverctl_room_list():
+    """Run riverctl room list and return parsed (owner_key, room_name) pairs."""
+    proc = await asyncio.create_subprocess_exec(
+        RIVERCTL_PATH, "--config-dir", CONFIG_DIR, "room", "list",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, _ = await proc.communicate()
+    return _parse_room_list_output(stdout.decode())
 
 
 async def get_real_owner_key(lowercase_key):
@@ -63,6 +69,31 @@ async def get_room_name(owner_key):
 
 
 # --- PHASE 2: MUC & PUPPETEERING ---
+
+def _apply_reply_to(content, reply_to):
+    """Prepend ``> `` quoted preview when a message is a reply (D14).
+
+    Pure function, testable without River or XMPP infrastructure."""
+    if reply_to:
+        preview = reply_to.get('preview', '')
+        if preview:
+            return f"> {preview}\n\n{content}"
+    return content
+
+
+def _parse_owner_key_from_invite_output(stdout_text):
+    """Parse owner key from ``riverctl invite accept`` output.
+
+    The output format varies by riverctl version:
+      "Owner key: <base58key>"  or  "Room owner key: <base58key>"
+
+    Returns the owner key string or None."""
+    for line in stdout_text.split('\n'):
+        line = line.strip()
+        if "owner key:" in line.lower():
+            return line.split(":", 1)[1].strip()
+    return None
+
 
 class RiverRoster(LegacyRoster):
     """Prevent slidge from auto-creating 1:1 contacts for room JIDs.
@@ -261,11 +292,7 @@ class RiverMUC(LegacyMUC):
 
                     # If this message is a reply, prepend the quoted text
                     # with "> " markers + double newline (D14).
-                    reply_to = data.get('reply_to')
-                    if reply_to:
-                        preview = reply_to.get('preview', '')
-                        if preview:
-                            content = f"> {preview}\n\n{content}"
+                    content = _apply_reply_to(content, data.get('reply_to'))
 
                     # Content-hash echo suppression: suppress only messages
                     # the gateway itself sent via on_text().  History replay
@@ -395,15 +422,7 @@ class CmdJoin(Command):
             return f"❌ Failed to accept invite:\n{stderr.decode().strip()}"
 
         # Parse the output to find the owner key.
-        # The output format varies by riverctl version:
-        #   "Owner key: <base58key>"  or  "Room owner key: <base58key>"
-        stdout_text = stdout.decode()
-        owner_key = None
-        for line in stdout_text.split('\n'):
-            line = line.strip()
-            if "owner key:" in line.lower():
-                owner_key = line.split(":", 1)[1].strip()
-                break
+        owner_key = _parse_owner_key_from_invite_output(stdout.decode())
 
         if not owner_key:
             return f"✅ Invite accepted, but couldn't parse owner key.\n{stdout_text.strip()}"
