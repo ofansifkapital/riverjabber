@@ -22,7 +22,9 @@ The architecture:
 * Prerequisites
 
 - A working Freenet node running locally (see https://freenet.org/)
-- ~riverctl~ binary in your =PATH= (typically =~/.local/bin/=)
+- ~riverctl~ binary installed via =cargo install riverctl=
+  (defaults to =~/.cargo/bin/riverctl=; set =RIVERCTL_PATH= env var
+  if installed elsewhere)
 - An invite code for the River room you want to join
   (get one from https://freenet.org/quickstart/)
 
@@ -173,10 +175,10 @@ with Conversations.im client.
 
 Issue: https://codeberg.org/emacs-jabber/emacs-jabber/issues/151
 
-** TODO we should use full path for riverctl as ~/.cargo/bin/riverctl
+** DONE we should use full path for riverctl as ~/.cargo/bin/riverctl
 
-Instead of forcing user to ~cp~ the ~riverctl~ binary to their path,
-or to =~/.local/bin/= directory.
+CLOSED: [2026-06-11] Now defaults to =~/.cargo/bin/riverctl=; user can
+override via =RIVERCTL_PATH= environment variable.
 
 ** TODO we should start riverjabber gateway via its user systemd service
 

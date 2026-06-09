@@ -15,12 +15,15 @@ log = logging.getLogger(__name__)
 # --- HELPER FUNCTIONS ---
 
 CONFIG_DIR = os.path.expanduser("~/.local/share/riverjabber")
+RIVERCTL_PATH = os.environ.get(
+    "RIVERCTL_PATH", os.path.expanduser("~/.cargo/bin/riverctl")
+)
 
 
 async def _riverctl_room_list():
     """Run riverctl room list and return parsed (owner_key, room_name) pairs."""
     proc = await asyncio.create_subprocess_exec(
-        "riverctl", "--config-dir", CONFIG_DIR, "room", "list",
+        RIVERCTL_PATH, "--config-dir", CONFIG_DIR, "room", "list",
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
@@ -124,7 +127,7 @@ class RiverSession(BaseSession):
         self._sent_hashes.setdefault(chat.legacy_id, set()).add(content_hash)
 
         proc = await asyncio.create_subprocess_exec(
-            "riverctl", "--config-dir", config_dir,
+            RIVERCTL_PATH, "--config-dir", config_dir,
             "message", "send", real_key, text, "--format", "json",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE
@@ -146,7 +149,7 @@ class RiverSession(BaseSession):
 
         # Leave the River room
         proc = await asyncio.create_subprocess_exec(
-            "riverctl", "--config-dir", config_dir,
+            RIVERCTL_PATH, "--config-dir", config_dir,
             "room", "leave", real_key,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE
@@ -232,7 +235,7 @@ class RiverMUC(LegacyMUC):
 
         while True:
             proc = await asyncio.create_subprocess_exec(
-                "riverctl", "--config-dir", config_dir,
+                RIVERCTL_PATH, "--config-dir", config_dir,
                 "message", "stream", real_key,
                 "--subscribe", "--format", "json",
                 "--initial-messages", "100",
@@ -381,7 +384,7 @@ class CmdJoin(Command):
 
         # Step 1: Accept the invite
         proc = await asyncio.create_subprocess_exec(
-            "riverctl", "--config-dir", config_dir,
+            RIVERCTL_PATH, "--config-dir", config_dir,
             "invite", "accept", invite_code, "--nickname", nickname,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE
