@@ -177,6 +177,14 @@ For full design rationale, decisions, and roadmap, see [[file:PROMPT.txt]].
 
 * Roadmap
 
+** TODO fix slidge 0.4.0 compatibility
+
+Slidge 0.4.0 introduces breaking changes that cause
+=on_legacy_message is not implemented= errors when sending messages.
+Slidge is pinned to =<0.4.0= in pyproject.toml for now.  Audit the
+0.4.0 changelog, identify the breaking API change, and adapt the
+gateway code.
+
 ** TODO document room joining process
 
 Explain the central design decision of assuming room-join-nick is

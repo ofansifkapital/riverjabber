@@ -650,6 +650,15 @@ modes.
   - tests/__init__.py — makes tests/ a Python package
   - tests/test_parsing.py — 14 tests covering the three pure functions
 
+[ ] Maybe: slidge 0.4.0 compatibility
+    - Slidge 0.4.0 breaks message sending ("on_legacy_message is not
+      implemented").  Currently pinned to <0.4.0 in pyproject.toml.
+    - If a user upgraded to 0.4.0 and downgrades back, the Alembic
+      migration history is incompatible (revision 'bdf1c8b85ea3' from
+      0.4.0 doesn't exist in 0.3.11).  Workaround: delete slidge.sqlite
+      and re-register.  Registrations are lost, but rooms.json is fine.
+    - Audit the 0.4.0 changelog, identify the breaking API change,
+      adapt the gateway code, remove the version pin.
 [ ] Maybe: Attachment bridging (XEP-0367)
 [ ] Maybe: Reaction bridging (XEP-0444)
 
