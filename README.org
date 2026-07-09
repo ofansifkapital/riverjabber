@@ -184,27 +184,29 @@ Slidge is pinned to =<0.4.0= in pyproject.toml for now.  Audit the
 0.4.0 changelog, identify the breaking API change, and adapt the
 gateway code.
 
-** TODO document room joining process
+** DONE document room joining process
 
-Explain the central design decision of assuming room-join-nick is
-automatically assumed to be the username of the xmpp user on the
-localhost prosody server.
+CLOSED: [2026-07-09] The =join= command and nickname-from-XMPP-username
+design is explained in the client setup guides.  Users get their invite
+code from https://freenet.org/quickstart/ and send =join <invite_code>=
+to the gateway.
 
 ** TODO document setting up profanity client
 
+** TODO document setting up Conversations.im client
+
 ** DONE document setting up gajim client
 
-CLOSED: [2026-07-09] Screenshots taken, setup guide written.
+CLOSED: [2026-07-09] Setup guide with screenshots in [[file:docs/gajim-setup.org][docs/gajim-setup.org]].
+
+** DONE document setting up jabber.el client
+
+CLOSED: [2026-07-09] Setup guide with screenshots in [[file:docs/jabber-el-setup.org][docs/jabber-el-setup.org]].
 
 ** DONE test on android 16
 
 CLOSED: [2026-06-11] install-android.sh script bootstraps the entire
 stack on Android 16 Terminal (Debian 13/trixie).
-
-** DONE document setting up jabber.el client
-
-CLOSED: [2026-06-11] Upstream issue resolved by jabber.el maintainer.
-jabber.el now connects to local Prosody without roster-related crashes.
 
 ** DONE we should use full path for riverctl as ~/.cargo/bin/riverctl
 
