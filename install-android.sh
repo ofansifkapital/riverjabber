@@ -11,8 +11,6 @@
 # This script can be run for both fresh installs and updates.
 # It is safe to run multiple times.
 #
-# Requires: sudo access, curl, git.
-
 set -eu
 
 # ---------------------------------------------------------------------------
@@ -29,7 +27,7 @@ XMPP_PASS="x"
 GITS_DIR="${HOME}/.local/gits"
 REPO_DIR="${GITS_DIR}/riverjabber"
 REPO_URL="https://codeberg.org/ofansifkapital/riverjabber.git"
-CARGO_BIN_DIR="${HOME}/.cargo/bin"
+RIVERCTL_BIN="${HOME}/.cargo/bin/riverctl"
 VENV_DIR="${HOME}/.local/share/riverjabber/venv"
 
 # ---------------------------------------------------------------------------
@@ -47,7 +45,7 @@ echo ""
 # ---------------------------------------------------------------------------
 
 echo "==> Installing system packages..."
-sudo apt install -y prosody/trixie-backports python3-venv rustup curl git build-essential
+sudo apt install -y prosody/trixie-backports python3-venv curl git jq
 echo ""
 
 # ---------------------------------------------------------------------------
@@ -67,21 +65,7 @@ fi
 echo ""
 
 # ---------------------------------------------------------------------------
-# Step 3: Install/update rustup toolchain and symlink rust tools
-# ---------------------------------------------------------------------------
-
-echo "==> Setting up Rust toolchain..."
-rustup default stable
-
-mkdir -p "${CARGO_BIN_DIR}"
-for tool in cargo rustc rustfmt rustdoc clippy-driver cargo-clippy; do
-    # rustup acts as a proxy: when invoked as "cargo" it runs cargo, etc.
-    ln --symbolic --verbose --force /usr/bin/rustup "${CARGO_BIN_DIR}/${tool}"
-done
-echo ""
-
-# ---------------------------------------------------------------------------
-# Step 4: Install/update Freenet daemon
+# Step 3: Install/update Freenet daemon
 # ---------------------------------------------------------------------------
 
 echo "==> Installing/updating Freenet daemon..."
@@ -102,15 +86,21 @@ sudo systemctl enable --now freenet.service
 echo ""
 
 # ---------------------------------------------------------------------------
-# Step 5: Install/update riverctl via cargo
+# Step 4: Install/update riverctl (pre-built binary)
 # ---------------------------------------------------------------------------
 
 echo "==> Installing/updating riverctl..."
-"${CARGO_BIN_DIR}/cargo" install riverctl
+RIVERCTL_TAG=$(curl -sL "https://api.github.com/repos/freenet/river/releases/latest" | \
+    jq -r '.tag_name')
+RIVERCTL_URL="https://github.com/freenet/river/releases/download/${RIVERCTL_TAG}/riverctl-${RIVERCTL_TAG#riverctl-v}-x86_64-unknown-linux-gnu.tar.gz"
+
+mkdir -p "$(dirname "${RIVERCTL_BIN}")"
+curl -fsSL "${RIVERCTL_URL}" | tar xz -C "$(dirname "${RIVERCTL_BIN}")"
+chmod +x "${RIVERCTL_BIN}"
 echo ""
 
 # ---------------------------------------------------------------------------
-# Step 6: Create required directories
+# Step 5: Create required directories
 # ---------------------------------------------------------------------------
 
 echo "==> Creating directories..."
@@ -123,7 +113,7 @@ mkdir --verbose --parents \
 echo ""
 
 # ---------------------------------------------------------------------------
-# Step 7: Deploy Prosody config and user-level service unit
+# Step 6: Deploy Prosody config and user-level service unit
 # ---------------------------------------------------------------------------
 
 echo "==> Deploying prosody.cfg.lua..."
@@ -143,7 +133,7 @@ echo ""
 sleep 1
 
 # ---------------------------------------------------------------------------
-# Step 8: Create the XMPP user account (if it doesn't already exist)
+# Step 7: Create the XMPP user account (if it doesn't already exist)
 # ---------------------------------------------------------------------------
 
 echo "==> Checking XMPP user '${XMPP_USER}' on localhost..."
@@ -163,7 +153,7 @@ fi
 echo ""
 
 # ---------------------------------------------------------------------------
-# Step 9: Set up Python virtual environment and install riverjabber
+# Step 8: Set up Python virtual environment and install riverjabber
 # ---------------------------------------------------------------------------
 
 echo "==> Creating Python virtual environment..."
@@ -174,7 +164,7 @@ echo "==> Installing riverjabber (editable install)..."
 echo ""
 
 # ---------------------------------------------------------------------------
-# Step 10: Deploy and start riverjabber gateway service
+# Step 9: Deploy and start riverjabber gateway service
 # ---------------------------------------------------------------------------
 
 echo "==> Deploying riverjabber.service..."
