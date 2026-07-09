@@ -43,7 +43,15 @@ sudo apt autoremove -y
 echo ""
 
 # ---------------------------------------------------------------------------
-# Step 1: Clone or update the riverjabber repository
+# Step 1: Install system packages (must precede git clone)
+# ---------------------------------------------------------------------------
+
+echo "==> Installing system packages..."
+sudo apt install -y prosody/trixie-backports python3-venv rustup curl git
+echo ""
+
+# ---------------------------------------------------------------------------
+# Step 2: Clone or update the riverjabber repository
 # ---------------------------------------------------------------------------
 
 echo "==> Setting up riverjabber repository..."
@@ -56,14 +64,6 @@ else
     echo "    Cloning repository..."
     git clone "${REPO_URL}" "${REPO_DIR}"
 fi
-echo ""
-
-# ---------------------------------------------------------------------------
-# Step 2: Install system packages
-# ---------------------------------------------------------------------------
-
-echo "==> Installing system packages..."
-sudo apt install -y prosody/trixie-backports python3-venv rustup curl git
 echo ""
 
 # ---------------------------------------------------------------------------
