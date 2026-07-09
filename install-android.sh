@@ -97,8 +97,8 @@ echo "y" | (
 )
 
 echo "==> Ensuring freenet.service is enabled and started..."
-systemctl --user daemon-reload
-systemctl --user enable --now freenet.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now freenet.service
 echo ""
 
 # ---------------------------------------------------------------------------
@@ -193,7 +193,7 @@ echo ""
 echo "==> Installation complete!"
 echo ""
 echo "Freenet status:"
-systemctl --user status --no-pager -l freenet.service 2>&1 | head -5
+sudo systemctl status --no-pager -l freenet.service 2>&1 | head -5
 echo ""
 echo "Prosody status:"
 systemctl --user status --no-pager -l prosody.service 2>&1 | head -5
