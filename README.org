@@ -104,11 +104,7 @@ Replace ~/path/to/riverjabber/repo~ with the actual path to your
 clone of this repository.  The ~-e~ (editable) flag means changes to
 the source code take effect without reinstalling.
 
-* Usage
-
-** Deploy and start riverjabber gateway
-
-Install the systemd service unit and start the gateway:
+** 7. Deploy and start the riverjabber gateway
 
 #+begin_src shell
 cp --verbose riverjabber.service ~/.config/systemd/user/
@@ -121,28 +117,31 @@ The gateway runs as a user systemd service, starts automatically on
 login, and restarts on failure.  See =riverjabber.service= for the
 service definition.
 
-** Connect your XMPP client
+** 8. Connect your XMPP client and join your first room
 
 1. Open your XMPP client and log in as ~myuser@localhost~ (the user
-   you registered in step 5), connecting to ~127.0.0.1~, port ~5222~
-   (or whichever port Prosody serves — check ~prosody.cfg.lua~).
+   you registered in step 5), connecting to ~127.0.0.1~, port ~5222~.
 
 2. Start a chat with ~riverjabber.localhost~ (the gateway component).
 
-3. Register with the gateway:
-   - In Gajim: open the chat with the gateway, click the lock icon or
-     info button and select "Register".
-   - No username or password is needed; registration simply links your
-     XMPP identity to the gateway.
+3. Register with the gateway.  No username or password is needed —
+   registration simply links your XMPP identity to the gateway.
+   For client-specific instructions, see [[*Client Setup Guides][Client Setup Guides]].
 
-4. Send the word ~join~ (no leading slash) to the gateway chat:
-   : join
+4. Send the word ~join~ (no leading slash) to the gateway chat, then
+   enter your River invite code when prompted.
 
-   The gateway replies with a series of questions:
-   - "Invite code?" — you enter the River invite code you got from the
-     Freenet quickstart page
+5. Send ~rooms~ to list all joined River rooms, then click the
+ ~xmpp:~ link or use your client's join command to open a room.
 
-5. Send ~rooms~ to list all joined River rooms.
+* Client Setup Guides
+
+Detailed, step-by-step setup guides with screenshots:
+
+- [[file:docs/gajim-setup.org][Gajim]]
+- [[file:docs/jabber-el-setup.org][jabber.el]]
+- Profanity (TODO)
+- [[https://conversations.im/][Conversations.im]] (TODO)
 
 * Chat commands
 
@@ -193,7 +192,9 @@ localhost prosody server.
 
 ** TODO document setting up profanity client
 
-** TODO document setting up gajim client
+** DONE document setting up gajim client
+
+CLOSED: [2026-07-09] Screenshots taken, setup guide written.
 
 ** DONE test on android 16
 
