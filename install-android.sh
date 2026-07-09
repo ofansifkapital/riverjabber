@@ -47,7 +47,7 @@ echo ""
 # ---------------------------------------------------------------------------
 
 echo "==> Installing system packages..."
-sudo apt install -y prosody/trixie-backports python3-venv rustup curl git
+sudo apt install -y prosody/trixie-backports python3-venv rustup curl git build-essential
 echo ""
 
 # ---------------------------------------------------------------------------
