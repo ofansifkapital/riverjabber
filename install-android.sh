@@ -55,6 +55,7 @@ echo "y" | (
 )
 
 echo "==> Ensuring freenet.service is enabled and started..."
+sudo systemctl unmask freenet.service 2>/dev/null || true
 sudo systemctl daemon-reload
 sudo systemctl enable --now freenet.service
 echo ""
