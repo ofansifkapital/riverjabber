@@ -138,7 +138,6 @@ Detailed, step-by-step setup guides with screenshots:
 - [[file:docs/gajim-setup.org][Gajim]]
 - [[file:docs/jabber-el-setup.org][jabber.el]]
 - Profanity (TODO)
-- [[https://conversations.im/][Conversations.im]] (TODO)
 
 * Chat commands
 
@@ -190,8 +189,6 @@ to the gateway.
 
 ** TODO document setting up profanity client
 
-** TODO document setting up Conversations.im client
-
 ** DONE document setting up gajim client
 
 CLOSED: [2026-07-09] Setup guide with screenshots in [[file:docs/gajim-setup.org][docs/gajim-setup.org]].
@@ -223,6 +220,12 @@ CLOSED: [2026-06-11] README now documents =systemctl --user= flow via
 River supports reactions (=riverctl= sends them in the JSONL stream),
 but bridging them to XMPP is not a priority.  Reactions are silently
 dropped.
+
+** Conversations.im
+
+Conversations.im requires TLS encryption and will not connect to a
+plaintext local Prosody server.  Use the River web UI
+(=http://localhost:7509=) on Android instead.
 
 ** Attachments (XEP-0367)
 
