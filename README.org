@@ -19,30 +19,27 @@ The architecture:
 
 :  River (Freenet 2.0) ◄──► riverjabber (slidge) ◄──► Prosody ◄──► Your XMPP client
 
-* Android 16 Quick Install
+* Android Quick Install
 
-On Android 16, open the Terminal app and run this single command:
+On Android, open the Terminal app and run this single command:
 
 #+begin_src shell
 curl -fsSL https://codeberg.org/ofansifkapital/riverjabber/raw/branch/master/install-android.sh | sh
 #+end_src
 
-This installs and configures everything: Freenet, riverctl, Prosody,
-and riverjabber.  Your XMPP username defaults to =Anonymous= and your
-password is =x=.  Connect your XMPP client to =127.0.0.1= port =5222=
-as =Anonymous@localhost=.
-
-To choose a different username, pass it as an argument:
-=curl ... | sh -s -- myuser=.
+This installs the Freenet daemon and the =riverctl= CLI tool.  Once
+running, open =http://localhost:7509= in your Android web browser to
+interact with River chat rooms.  No XMPP client is needed.
 
 For updates, run the same command again — it is safe to repeat.
 
 * Prerequisites
 
 - A working Freenet node running locally (see https://freenet.org/)
-- ~riverctl~ binary installed via =cargo install riverctl=
-  (defaults to =~/.cargo/bin/riverctl=; set =RIVERCTL_PATH= env var
-  if installed elsewhere)
+- ~riverctl~ binary installed at =~/.cargo/bin/riverctl=
+  (download the pre-built binary from
+  https://github.com/freenet/river/releases/latest; set
+  =RIVERCTL_PATH= env var if installed elsewhere)
 - An invite code for the River room you want to join
   (get one from https://freenet.org/quickstart/)
 
@@ -203,10 +200,11 @@ CLOSED: [2026-07-09] Setup guide with screenshots in [[file:docs/gajim-setup.org
 
 CLOSED: [2026-07-09] Setup guide with screenshots in [[file:docs/jabber-el-setup.org][docs/jabber-el-setup.org]].
 
-** DONE test on android 16
+** DONE test on android
 
-CLOSED: [2026-06-11] install-android.sh script bootstraps the entire
-stack on Android 16 Terminal (Debian 13/trixie).
+CLOSED: [2026-06-11] install-android.sh script bootstraps Freenet
+daemon + riverctl on Android Terminal (Debian 13/trixie).  Chat
+via the River web UI at http://localhost:7509.
 
 ** DONE we should use full path for riverctl as ~/.cargo/bin/riverctl
 
