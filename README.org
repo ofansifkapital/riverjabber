@@ -135,8 +135,8 @@ service definition.
 
 Detailed, step-by-step setup guides with screenshots:
 
-- [[file:docs/gajim-setup.org][Gajim]]
-- [[file:docs/jabber-el-setup.org][jabber.el]]
+- [[file:docs/guides/gajim-setup.org][Gajim]]
+- [[file:docs/guides/jabber-el-setup.org][jabber.el]]
 - Profanity (TODO)
 
 * Chat commands
@@ -191,11 +191,11 @@ to the gateway.
 
 ** DONE document setting up gajim client
 
-CLOSED: [2026-07-09] Setup guide with screenshots in [[file:docs/gajim-setup.org][docs/gajim-setup.org]].
+CLOSED: [2026-07-09] Setup guide with screenshots in [[file:docs/guides/gajim-setup.org][docs/guides/gajim-setup.org]].
 
 ** DONE document setting up jabber.el client
 
-CLOSED: [2026-07-09] Setup guide with screenshots in [[file:docs/jabber-el-setup.org][docs/jabber-el-setup.org]].
+CLOSED: [2026-07-09] Setup guide with screenshots in [[file:docs/guides/jabber-el-setup.org][docs/guides/jabber-el-setup.org]].
 
 ** DONE test on android
 

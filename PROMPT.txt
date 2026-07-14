@@ -925,5 +925,5 @@ Freenet node running on separate qube).
    |               |          | Previously crashed on roster IQ containing  |
    |               |          | the gateway component JID — this was a      |
    |               |          | jabber.el bug, now fixed upstream.  See     |
-   |               |          | docs/jabber-el-setup.org for setup guide.   |
+   |               |          | docs/guides/jabber-el-setup.org for setup.  |
    +---------------+----------+--------------------------------+
