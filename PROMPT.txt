@@ -921,10 +921,9 @@ Freenet node running on separate qube).
    |               |           | subprocess.  However, only the lowercased JID  |
    |               |           | triggers the room window in Profanity.        |
    +---------------+----------+--------------------------------+
-   | jabber.el     | ❌ Broken| Crashes on roster IQ containing the gateway |
-   |               |          | component JID (riverjabber.localhost) with  |
-   |               |          | subscription="from".  Appears to be a race  |
-   |               |          | condition in jabber.el's roster processing, |
-   |               |          | not a riverjabber bug.  Bug reported to     |
-   |               |          | jabber.el maintainer (2026-06-04).          |
+   | jabber.el     | ✅ Works | Basic messaging and MUC operations work.    |
+   |               |          | Previously crashed on roster IQ containing  |
+   |               |          | the gateway component JID — this was a      |
+   |               |          | jabber.el bug, now fixed upstream.  See     |
+   |               |          | docs/jabber-el-setup.org for setup guide.   |
    +---------------+----------+--------------------------------+
