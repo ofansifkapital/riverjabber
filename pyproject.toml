@@ -7,7 +7,7 @@ name = "riverjabber"
 version = "0.2.0"
 description = "XMPP gateway for Freenet River 2.0 chat"
 requires-python = ">=3.12"
-dependencies = ["slidge>=0.3.11,<0.4.0"]
+dependencies = ["slidge==0.4.0"]
 
 [project.optional-dependencies]
 test = ["pytest"]

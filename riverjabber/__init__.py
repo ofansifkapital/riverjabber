@@ -137,7 +137,7 @@ class RiverSession(BaseSession):
         # Track stream tasks and subprocesses keyed by lowercased room legacy_id
         self._stream_tasks = {}
         self._stream_procs = {}
-        # Content-hash echo suppression: messages sent via on_text() are stashed
+        # Content-hash echo suppression: messages sent via on_message() are stashed
         # here so their echoes can be suppressed when they arrive on the stream.
         # History replay messages are never suppressed because they were sent in
         # past sessions and their hashes are not in this set.
@@ -146,41 +146,18 @@ class RiverSession(BaseSession):
     async def login(self, psw=None):
         return "Connected to River Gateway successfully!"
 
-    async def on_text(self, chat, text, *args, **kwargs):
-        """Outgoing: Gajim -> River Gateway -> riverctl send"""
-        config_dir = os.path.expanduser("~/.local/share/riverjabber")
-        real_key = await get_real_owner_key(chat.legacy_id)
+    async def on_leave_space(self, space_legacy_id):
+        """Leave a River room when the user runs the LeaveGroup command.
 
-        # Stash content hash BEFORE sending so the echo can be suppressed
-        # when it arrives on the stream.  This prevents a race: if we
-        # stashed after the subprocess, the echo might arrive first.
-        content_hash = hash(text)
-        self._sent_hashes.setdefault(chat.legacy_id, set()).add(content_hash)
-
-        proc = await asyncio.create_subprocess_exec(
-            RIVERCTL_PATH, "--config-dir", config_dir,
-            "message", "send", real_key, text, "--format", "json",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await proc.communicate()
-
-        if proc.returncode != 0:
-            # Send failed — the message will never echo, so discard the hash
-            self._sent_hashes.get(chat.legacy_id, set()).discard(content_hash)
-            log.error(f"Failed to send message: {stderr.decode()}")
-            raise Exception(f"River failed to send: {stderr.decode().strip()}")
-
-    async def on_leave_group(self, legacy_id):
-        """Leave a River room when the user runs the LeaveGroup command."""
-        log.info("on_leave_group called with legacy_id=%s", legacy_id)
-        real_key = await get_real_owner_key(legacy_id)
-        log.info("on_leave_group resolved real_key=%s", real_key)
-        config_dir = os.path.expanduser("~/.local/share/riverjabber")
+        Renamed from on_leave_group to on_leave_space in slidge 0.4.0.
+        """
+        log.info("on_leave_space called with space_legacy_id=%s", space_legacy_id)
+        real_key = await get_real_owner_key(space_legacy_id)
+        log.info("on_leave_space resolved real_key=%s", real_key)
 
         # Leave the River room
         proc = await asyncio.create_subprocess_exec(
-            RIVERCTL_PATH, "--config-dir", config_dir,
+            RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
             "room", "leave", real_key,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE
@@ -193,7 +170,7 @@ class RiverSession(BaseSession):
 
         # Cancel the stream task and kill the subprocess for this room.
         # Look up from session dicts — by_legacy_id() creates a new muc wrapper.
-        task = self._stream_tasks.pop(legacy_id, None)
+        task = self._stream_tasks.pop(space_legacy_id, None)
         if task and not task.done():
             task.cancel()
             log.info(f"Cancelled stream task for room {real_key}")
@@ -201,7 +178,7 @@ class RiverSession(BaseSession):
             log.warning("No active stream_task found for room %s", real_key)
 
         # Kill the riverctl subprocess if it's still running
-        subproc = self._stream_procs.pop(legacy_id, None)
+        subproc = self._stream_procs.pop(space_legacy_id, None)
         if subproc is not None:
             try:
                 subproc.kill()
@@ -239,6 +216,36 @@ class RiverMUC(LegacyMUC):
         if room_name:
             self.name = f"{room_name}.{real_key[:8]} (FNRiver)"
 
+    async def on_message(self, message):
+        """Outgoing: XMPP client -> River Gateway -> riverctl send
+
+        In slidge 0.4.0+, the dispatcher calls recipient.on_message()
+        instead of session.on_text(). The message is an XMPPTextMessage
+        with a .body attribute containing the text.
+        """
+        real_key = await get_real_owner_key(self.legacy_id)
+        text = message.body
+
+        # Stash content hash BEFORE sending so the echo can be suppressed
+        # when it arrives on the stream.  This prevents a race: if we
+        # stashed after the subprocess, the echo might arrive first.
+        content_hash = hash(text)
+        self.session._sent_hashes.setdefault(self.legacy_id, set()).add(content_hash)
+
+        proc = await asyncio.create_subprocess_exec(
+            RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
+            "message", "send", real_key, text, "--format", "json",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE
+        )
+        stdout, stderr = await proc.communicate()
+
+        if proc.returncode != 0:
+            # Send failed — the message will never echo, so discard the hash
+            self.session._sent_hashes.get(self.legacy_id, set()).discard(content_hash)
+            log.error(f"Failed to send message: {stderr.decode()}")
+            raise Exception(f"River failed to send: {stderr.decode().strip()}")
+
     async def fill_participants(self):
         """
         SLIDGE RULE #2: This MUST be an AsyncIterator that yields LegacyParticipants.
@@ -256,8 +263,7 @@ class RiverMUC(LegacyMUC):
         yield user_part
 
     async def stream_from_river(self):
-        """Incoming: riverctl stream -> RiverMUC -> Gajim"""
-        config_dir = os.path.expanduser("~/.local/share/riverjabber")
+        """Incoming: riverctl stream -> RiverMUC -> XMPP client"""
         real_key = await get_real_owner_key(self.legacy_id)
 
         log.info(f"Started Freenet stream listener for room: {real_key}")
@@ -266,7 +272,7 @@ class RiverMUC(LegacyMUC):
 
         while True:
             proc = await asyncio.create_subprocess_exec(
-                RIVERCTL_PATH, "--config-dir", config_dir,
+                RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
                 "message", "stream", real_key,
                 "--subscribe", "--format", "json",
                 "--initial-messages", "100",
@@ -295,7 +301,7 @@ class RiverMUC(LegacyMUC):
                     content = _apply_reply_to(content, data.get('reply_to'))
 
                     # Content-hash echo suppression: suppress only messages
-                    # the gateway itself sent via on_text().  History replay
+                    # the gateway itself sent via on_message().  History replay
                     # messages from past sessions are never suppressed because
                     # their hashes are not in the sent set.
                     content_hash = hash(content)
@@ -318,36 +324,18 @@ class RiverMUC(LegacyMUC):
                     short_hash = author_key[:8]
                     display_name = f"{nickname}.{short_hash}" if nickname else short_hash
 
-                    # Use in-memory participant cache keyed by River member ID
-                    # to avoid DB crashes from slidge's contact-based system.
-                    if not hasattr(self, '_participant_cache'):
-                        self._participant_cache = {}
-                    if not hasattr(self, '_announced_users'):
-                        self._announced_users = set()
+                    # Use slidge's get_participant with store=False to create
+                    # in-memory participants without DB persistence (ADR-011).
+                    # get_participant handles DB lookup for re-encountered
+                    # occupant_ids and creates new ones in memory when store=False.
+                    part = await self.get_participant(
+                        display_name, occupant_id=author_key, store=False
+                    )
 
-                    if author_key in self._participant_cache:
-                        part = self._participant_cache[author_key]
-                    else:
-                        from slidge.db.models import Participant as ParticipantModel
-                        part = RiverParticipant(
-                            self,
-                            ParticipantModel(
-                                room=self.stored,
-                                nickname=display_name,
-                                occupant_id=author_key,
-                            ),
-                        )
-                        self._participant_cache[author_key] = part
-
-                    # Fix the "is now known as" UI bug
+                    # Update nickname if it changed (no update_participant needed
+                    # in slidge 0.4.0+ — just set the attribute directly)
                     if part.nickname != display_name:
                         part.nickname = display_name
-
-                        # Only broadcast a "nickname change" if Gajim has already met them!
-                        if author_key in self._announced_users:
-                            await self.update_participant(part)
-
-                    self._announced_users.add(author_key)
 
                     # Deliver the message via the official MUC router
                     part.send_text(content)
@@ -407,11 +395,9 @@ class CmdJoin(Command):
         if not invite_code:
             return "Error: invite code is required."
 
-        config_dir = os.path.expanduser("~/.local/share/riverjabber")
-
         # Step 1: Accept the invite
         proc = await asyncio.create_subprocess_exec(
-            RIVERCTL_PATH, "--config-dir", config_dir,
+            RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
             "invite", "accept", invite_code, "--nickname", nickname,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE

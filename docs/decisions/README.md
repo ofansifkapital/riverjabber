@@ -26,6 +26,7 @@ decision with its context, rationale, and consequences.
 | [016](016-content-hash-echo-suppression-replaces-nickname-based-suppression.md) | Content-hash echo suppression (supersedes nickname-based) | Accepted |
 | [017](017-improved-rooms-command-output-with-clickable-join-links.md) | Improved rooms command output with clickable join links | Accepted |
 | [018](018-test-suite-with-pure-function-extraction.md) | Test suite with pure-function extraction | Accepted |
+| [019](019-slidge-0.4.0-compatibility.md) | Slidge 0.4.0 compatibility | Accepted |
 
 ## Superseded decisions
 

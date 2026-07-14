@@ -159,13 +159,13 @@ For full design rationale, decisions, and roadmap, see
 
 * Roadmap
 
-** TODO fix slidge 0.4.0 compatibility
+** DONE fix slidge 0.4.0 compatibility
 
-Slidge 0.4.0 introduces breaking changes that cause
-=on_legacy_message is not implemented= errors when sending messages.
-Slidge is pinned to =<0.4.0= in pyproject.toml for now.  Audit the
-0.4.0 changelog, identify the breaking API change, and adapt the
-gateway code.
+CLOSED: [2026-07-14] Adapted gateway code for slidge 0.4.0.  Key
+changes: =on_text= → =on_message= (moved from session to MUC),
+=on_leave_group= → =on_leave_space=, manual participant creation
+replaced with =get_participant(store=False)=, =update_participant=
+replaced with direct nickname assignment.
 
 * Won't Do
 
