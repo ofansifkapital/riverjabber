@@ -19,20 +19,6 @@ The architecture:
 
 :  River (Freenet 2.0) ◄──► riverjabber (slidge) ◄──► Prosody ◄──► Your XMPP client
 
-* Android Quick Install
-
-On Android, open the Terminal app and run this single command:
-
-#+begin_src shell
-curl -fsSL https://codeberg.org/ofansifkapital/riverjabber/raw/branch/master/install-android.sh | sh
-#+end_src
-
-This installs the Freenet daemon and the =riverctl= CLI tool.  Once
-running, open =http://localhost:7509= in your Android web browser to
-interact with River chat rooms.  No XMPP client is needed.
-
-For updates, run the same command again — it is safe to repeat.
-
 * Prerequisites
 
 - A working Freenet node running locally (see https://freenet.org/)
