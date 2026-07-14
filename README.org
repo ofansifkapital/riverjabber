@@ -181,39 +181,6 @@ Slidge is pinned to =<0.4.0= in pyproject.toml for now.  Audit the
 0.4.0 changelog, identify the breaking API change, and adapt the
 gateway code.
 
-** DONE document room joining process
-
-CLOSED: [2026-07-09] The =join= command and nickname-from-XMPP-username
-design is explained in the client setup guides.  Users get their invite
-code from https://freenet.org/quickstart/ and send =join <invite_code>=
-to the gateway.
-
-** TODO document setting up profanity client
-
-** DONE document setting up gajim client
-
-CLOSED: [2026-07-09] Setup guide with screenshots in [[file:docs/guides/gajim-setup.org][docs/guides/gajim-setup.org]].
-
-** DONE document setting up jabber.el client
-
-CLOSED: [2026-07-09] Setup guide with screenshots in [[file:docs/guides/jabber-el-setup.org][docs/guides/jabber-el-setup.org]].
-
-** DONE test on android
-
-CLOSED: [2026-06-11] install-android.sh script bootstraps Freenet
-daemon + riverctl on Android Terminal (Debian 13/trixie).  Chat
-via the River web UI at http://localhost:7509.
-
-** DONE we should use full path for riverctl as ~/.cargo/bin/riverctl
-
-CLOSED: [2026-06-11] Now defaults to =~/.cargo/bin/riverctl=; user can
-override via =RIVERCTL_PATH= environment variable.
-
-** DONE we should start riverjabber gateway via its user systemd service
-
-CLOSED: [2026-06-11] README now documents =systemctl --user= flow via
-=riverjabber.service=.
-
 * Won't Do
 
 ** Reactions (XEP-0444)
