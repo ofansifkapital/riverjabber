@@ -72,6 +72,10 @@ Adapt the gateway code to the slidge 0.4.0 API:
   if a user previously upgraded to 0.4.0 and downgrades to 0.3.x,
   the slidge.sqlite database may need to be deleted and the user
   re-registered.
-- This has not been tested on a live system with a running Freenet
-  node and XMPP client. The code passes import checks and all 14
-  unit tests, but live testing is needed before release.
+- Live-tested on 2026-07-15 in a disposable Qubes qube with a running
+  Freenet node and XMPP client (jabber.el). Verified: sending messages
+  (XMPP → River via `on_message`), receiving messages (River → XMPP
+  via `get_participant` with correct nicknames), and echo suppression
+  (content-hash stashing in `on_message`). The `on_leave_space` rename
+  was not exercised — leave-group functionality needs a dedicated
+  gateway command to be properly tested.
