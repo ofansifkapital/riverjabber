@@ -65,8 +65,11 @@ Thread the River `message_id` through the pipeline as slidge's
    - Writes the `legacy_msg_id → stanza-id` mapping into `id_map`.
    - Archives the message in the MAM store with the River message_id
      attached.
-   - Enables read-marker transport (XEP-0333) from the XMPP client back
-     to the gateway, since slidge can now resolve the legacy id.
+   - Enables the read-marker pathway (XEP-0333): slidge's `on_read()`
+     handler can now translate XMPP stanza-ids to River message_ids.
+     River does not currently have a read-receipt concept, so we do not
+     forward markers anywhere — but the plumbing is in place if River
+     ever adds one.
 
 2. **In `on_message()`** (XMPP → River), the situation is asymmetric:
    `riverctl message send` does **not** return the assigned `message_id`
@@ -107,11 +110,13 @@ Thread the River `message_id` through the pipeline as slidge's
   **ADR-024** (reactions via `part.react()`). None of these are possible
   without this change.
 
-- **`legacy_msg_id` is a string.** River message_ids are i64 values
-  serialized as JSON strings (e.g. `"-4019201803429904301"` — note the
-  negative value, which would overflow if treated as unsigned). We pass
-  them as `str(message_id)` to slidge, which accepts `str` for
-  `legacy_msg_id` throughout its API.
+- **`legacy_msg_id` is a string.** River message_ids are BLAKE3 hashes
+  of Ed25519 signature bytes (`MessageId(fast_hash(&self.signature.
+  to_bytes()))` — `common/src/room_state/message.rs:824-825`), serialized
+  as signed `i64` in the JSONL output. Roughly half will be negative
+  (high bit of the `u64` hash set, reinterpreted as `i64`). We pass them
+  as `str(message_id)` to slidge, which accepts `str` for
+  `legacy_msg_id` throughout its API. They are **not** timestamps.
 
 - **Future upstream riverctl improvement.** If `riverctl message send`
   is ever patched to return the assigned `message_id` in its JSON output,

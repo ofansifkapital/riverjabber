@@ -153,6 +153,23 @@ flooding. Per-room configurability is deferred to a separate future ADR.
   This is a desirable upstream contribution to the river project but is
   not a dependency for this design.
 
+- **Why the River WebUI doesn't have this problem.** The WebUI uses
+  optimistic local application: it signs the message locally
+  (`AuthorizedMessageV1::with_signature()`), computes the `message_id`
+  immediately (`MessageId(fast_hash(&self.signature.to_bytes()))` —
+  `common/src/room_state/message.rs:824-825`), and applies the delta to
+  local state *before* sending to the network
+  (`ui/src/components/conversation.rs:1772-1805`). When the network echo
+  arrives via subscription, the message is already in local state and
+  the CRDT's `apply_delta` deduplicates it naturally — no echo to
+  suppress. riverjabber cannot use this approach because it shells out
+  to `riverctl message send` as a subprocess, which signs, sends, and
+  returns a static success string with no id. The first time riverjabber
+  sees the message is when it arrives on the stream. This architectural
+  difference is why we need the author-lookup fallback — it is the
+  correct pragmatic choice for a subprocess-based bridge that cannot
+  sign locally.
+
 ## References
 
 - Supersedes [ADR-016](016-content-hash-echo-suppression-replaces-nickname-based-suppression.md)
