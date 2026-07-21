@@ -65,12 +65,12 @@ check_file "${REPO_DIR}/riverjabber.service"
 check_file "${REPO_DIR}/pyproject.toml"
 success "All required files present"
 
-# --- Step 1: Install system packages ---
-
-info "Installing system packages (prosody, python3-venv)"
-sudo apt update -y
-sudo apt install -y prosody/trixie-backports python3-venv
-success "System packages installed"
+# --- Step 1: System packages (prerequisite, not automated) ---
+# System packages must be installed in the dispVM's templateVM, not here.
+# The dispVM uses user-sysmaint split (no sudo in the regular user shell).
+#
+# Make sure these are installed from Debian apt repos (in the templateVM):
+#   prosody (from trixie-backports), python3-venv
 
 # --- Step 2: Install Freenet daemon ---
 
@@ -86,17 +86,17 @@ else
 fi
 
 # Start the freenet node if not already running
-if ! systemctl --user is-active --quiet freenet.service 2>/dev/null \
-   && ! systemctl is-active --quiet freenet.service 2>/dev/null; then
+# (Only try user service — dispVM has no sudo for system service)
+if ! systemctl --user is-active --quiet freenet.service 2>/dev/null; then
     info "Starting Freenet node"
-    # Try user service first, then system service
     if systemctl --user list-unit-files 2>/dev/null | grep -q freenet; then
         systemctl --user enable --now freenet.service 2>/dev/null || true
-    elif systemctl list-unit-files 2>/dev/null | grep -q freenet; then
-        sudo systemctl enable --now freenet.service 2>/dev/null || true
+        sleep 2
+        success "Freenet node started"
+    else
+        info "No freenet user service found — the install script may have set up a system service."
+        info "If freenet is not running, start it manually from a root shell."
     fi
-    sleep 2
-    success "Freenet node started"
 else
     success "Freenet node already running"
 fi
@@ -108,9 +108,10 @@ if command -v riverctl >/dev/null 2>&1; then
     success "riverctl already installed: $(command -v riverctl)"
 else
     # Use Debian's rustup package, not the rustup.rs script
-    if ! command -v rustup >/dev/null 2>&1; then
-        info "Installing rustup from Debian packages"
-        sudo apt install -y rustup
+    if command -v rustup >/dev/null 2>&1; then
+        info "rustup already installed"
+    else
+        fail "rustup not found. Install it from Debian apt repos in the templateVM: apt install rustup"
     fi
     info "Setting up Rust stable toolchain"
     rustup default stable
