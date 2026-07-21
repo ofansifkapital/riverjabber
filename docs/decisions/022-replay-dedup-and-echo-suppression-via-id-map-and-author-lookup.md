@@ -1,0 +1,164 @@
+# ADR-022: Replay de-duplication and echo suppression via `id_map` and author-lookup
+
+Date: 2026-07-21
+
+## Status
+
+Accepted
+
+Supersedes [ADR-016](016-content-hash-echo-suppression-replaces-nickname-based-suppression.md).
+
+## Context
+
+When riverjabber (re)starts the `riverctl message stream` subprocess for a
+room, it passes `--initial-messages 100`, which replays the last 100
+messages as fresh `type:"message"` events. The same happens on subprocess
+crash and automatic reconnect (the `while True` loop in
+`stream_from_river()`). Today, every replayed message is delivered to the
+XMPP MUC again, flooding the chat with duplicates.
+
+Separately, when the XMPP user sends a message via `on_message()`, the
+message is sent to River via `riverctl message send`, and River echoes it
+back on the stream. Without suppression, the user sees their own message
+twice — once from their XMPP client's local echo, once from the River
+round-trip.
+
+### Why ADR-016's content-hash approach is being superseded
+
+ADR-016 introduced a content-hash set (`_sent_hashes`) to suppress echoes:
+hash the message text before sending, and when the echo arrives, match
+and drop. This has three fragility problems:
+
+1. **Content collision.** Two distinct messages with identical text
+   collapse to the same hash, causing a legitimate second message to be
+   falsely suppressed.
+2. **Lost on restart.** The `_sent_hashes` set is in-memory and
+   per-session. After a gateway restart, the first echo of a message sent
+   just before the restart is not suppressed.
+3. **Content identity, not message identity.** Content hashing is a
+   workaround for not having a stable message identifier. River provides
+   one (`message_id`), and ADR-021 now threads it through. The workaround
+   is no longer necessary.
+
+### Why author-lookup alone is not sufficient
+
+The user asked why we can't simply suppress by `author` — drop any stream
+message whose `author` matches our own per-room author key. This is
+strictly better than content-hash for the echo case, and we adopt it for
+that narrow purpose. But author-lookup alone breaks edits and reactions
+on our own messages:
+
+- When someone reacts to our message, River re-emits it with `reactions`
+  populated and `author` still ours. Author-suppression would drop the
+  reaction update.
+- When we edit our own message from XMPP, River emits a `type:"edit"`
+  event with `author` ours. Author-suppression would drop the edit
+  confirmation.
+
+So author-lookup handles the echo race window (ADR-021, "In
+`on_message()`" — riverctl doesn't return the id at send time) but
+cannot be the sole mechanism. `message_id`-based `id_map` lookup is the
+primary, durable mechanism.
+
+## Decision
+
+Two complementary mechanisms, both identity-based (no content hashing):
+
+### 1. Primary: `id_map` de-duplication (durable, survives restart)
+
+After ADR-021 populates `id_map` by passing `legacy_msg_id=message_id` to
+`send_text()`, every delivered River message has a row in slidge's
+`id_map` table. On each incoming stream event, before delivering, query
+`id_map` for this `(room, message_id)` pair. If a row exists, the message
+was already delivered — skip it.
+
+This survives restarts, reboots, and subprocess reconnects. It is the
+durable de-duplication layer.
+
+Additionally, maintain an in-memory `_seen_ids: dict[legacy_id,
+set[message_id]]` per room as a fast-path cache. On each delivered
+message, add its `message_id` to the room's set. On replay, check the
+in-memory set first (O(1), no DB hit); if not found, fall through to the
+`id_map` query. This avoids a SQLite read on every replayed message
+during the common case of a subprocess reconnect within the same gateway
+process lifetime.
+
+### 2. Race-window fallback: author-lookup (in-memory, session-scoped)
+
+There is a brief race window between `on_message()` calling
+`riverctl message send` and the echo arriving on the stream. During this
+window, the message has a River-assigned `message_id` (River assigns it,
+not us), but we don't know it yet (riverctl doesn't return it — see
+ADR-021), so it's not in `id_map` or `_seen_ids`. Without a fallback, the
+echo would be delivered as a new message.
+
+The fallback: record our own per-room `author` key. When a
+`type:"message"` event arrives with `author == our_author` and its
+`message_id` is not in `id_map` or `_seen_ids`, suppress it — it is the
+echo of a message we just sent. The moment we see the same `message_id`
+again (on replay), the `id_map` check takes over and the author check is
+not consulted.
+
+**How we learn our own author key:** the first time `on_message()`
+successfully sends a message, the echo will arrive on the stream with our
+`author`. We record it as `self._own_author[legacy_id] = author`. On
+subsequent sends, we already know it. On a cold start with no prior
+sends, the first echo is not suppressed — a single un-suppressed echo,
+harmless (same trade-off as ADR-016's cold-start behavior, but now
+limited to the very first message ever sent in a session, not every
+message after every restart).
+
+### 3. Bump `--initial-messages` from 100 to 500
+
+With durable `id_map`-backed de-duplication, replaying 500 messages on
+stream (re)start is safe — already-delivered messages are skipped via
+`id_map`. The higher count covers longer offline periods without
+flooding. Per-room configurability is deferred to a separate future ADR.
+
+## Consequences
+
+- **`_sent_hashes` is removed.** The content-hash set
+  (`self.session._sent_hashes`) and all hash-based suppression logic in
+  `stream_from_river()` and `on_message()` are deleted. They are replaced
+  by `_seen_ids` (in-memory message_id set) and `_own_author` (per-room
+  author key dict).
+
+- **Replay flooding is eliminated.** Restarting the gateway or
+  reconnecting the stream no longer re-delivers messages already in the
+  MAM archive.
+
+- **The race window is handled by identity, not content.** Author-lookup
+  is an identity check (our key vs. theirs), not a content check (hash of
+  text). No collision risk. Two different users sending identical text
+  are correctly distinguished.
+
+- **Edits and reactions on our own messages are not suppressed.** Because
+  the author-lookup fallback only applies to `type:"message"` events
+  where `message_id` is unknown, and `type:"edit"` / reaction-update
+  events are handled by their respective branches (ADR-023, ADR-024)
+  which check `id_map` (where the original message's id is already
+  recorded), our own edits and reactions surface correctly.
+
+- **Cold-start edge case.** On a completely fresh session (no prior
+  sends, no `_own_author` recorded), the first message the XMPP user
+  sends will echo once. This is a single message, harmless, and
+  self-corrects after the first echo is recorded.
+
+- **Future improvement: upstream riverctl patch.** If `riverctl message
+  send` is patched to return the assigned `message_id` in its JSON output
+  (currently a hardcoded `{"status":"success","message":"sent"}` — see
+  `~/.local/gits/river/cli/src/commands/message.rs:163-166`), the
+  `on_message()` path could record the id into `_seen_ids` at send time,
+  eliminating the race window and the need for author-lookup entirely.
+  This is a desirable upstream contribution to the river project but is
+  not a dependency for this design.
+
+## References
+
+- Supersedes [ADR-016](016-content-hash-echo-suppression-replaces-nickname-based-suppression.md)
+- Depends on [ADR-021](021-message-identity-via-river-message-id.md)
+  (populates `id_map`)
+- slidge `id_map` store — `slidge.sqlite`, populated when `legacy_msg_id`
+  is passed to `send_text()`
+- riverctl `message send` source (no id in output) —
+  `~/.local/gits/river/cli/src/commands/message.rs:163-166`
