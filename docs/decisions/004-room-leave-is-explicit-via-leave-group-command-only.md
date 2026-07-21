@@ -7,7 +7,11 @@ Accepted
 A user may close a MUC tab in their XMPP client accidentally. If that triggered a River-side leave, rejoining would require a new invite. Room leave should be a deliberate, confirmed action, not a side effect of client UI behavior.
 
 ## Decision
-Leaving a River room is an explicit action. The user sends "leave-group" to the gateway chat, triggering slidge's built-in `LeaveGroup` command. This shows a form listing joined rooms, asks for confirmation, then calls `session.on_leave_group(legacy_id)`.
+Leaving a River room is an explicit action. The user sends "leave-group" to the gateway chat, triggering slidge's built-in `LeaveGroup` command. This shows a form listing joined rooms, asks for confirmation, then calls `muc.on_leave()` (a MUC method, no arguments).
+
+> **Note:** In slidge 0.3.x, the `LeaveGroup` command called
+> `session.on_leave_group(legacy_id)`. In slidge 0.4.0+, it calls
+> `muc.on_leave()` instead. See ADR-019 and ADR-020.
 
 The hook does the following:
 

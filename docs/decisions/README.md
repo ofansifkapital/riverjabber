@@ -27,6 +27,7 @@ decision with its context, rationale, and consequences.
 | [017](017-improved-rooms-command-output-with-clickable-join-links.md) | Improved rooms command output with clickable join links | Accepted |
 | [018](018-test-suite-with-pure-function-extraction.md) | Test suite with pure-function extraction | Accepted |
 | [019](019-slidge-0.4.0-compatibility.md) | Slidge 0.4.0 compatibility | Accepted |
+| [020](020-slidge-0.4.1-bump-and-on-leave-fix.md) | Slidge 0.4.1 bump and on_leave fix | Accepted |
 
 ## Superseded decisions
 

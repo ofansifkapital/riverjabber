@@ -42,6 +42,16 @@ Adapt the gateway code to the slidge 0.4.0 API:
 2. **Rename `on_leave_group` to `on_leave_space`** on `RiverSession`.
    The method body is unchanged.
 
+   > **Correction (2026-07-21):** This was wrong. In slidge 0.4.0, the
+   > `LeaveGroup` command was changed to call `LegacyMUC.on_leave()`
+   > (a MUC method, no arguments) instead of
+   > `BaseSession.on_leave_group()` (a session method, takes
+   > `legacy_id`). The session-level method was renamed to
+   > `on_leave_space` for XEP-0503 spaces, but the `LeaveGroup` command
+   > does not call it. Our `on_leave_space` was never invoked —
+   > `LeaveGroup` raised `NotImplementedError` from the default
+   > `LegacyMUC.on_leave()`. This was discovered and fixed in ADR-020.
+
 3. **Replace manual participant creation** (`RiverParticipant(self,
    ParticipantModel(...))`) with `self.get_participant(display_name,
    occupant_id=author_key, store=False)`. This uses slidge's built-in
@@ -77,5 +87,5 @@ Adapt the gateway code to the slidge 0.4.0 API:
   (XMPP → River via `on_message`), receiving messages (River → XMPP
   via `get_participant` with correct nicknames), and echo suppression
   (content-hash stashing in `on_message`). The `on_leave_space` rename
-  was not exercised — leave-group functionality needs a dedicated
-  gateway command to be properly tested.
+  was not exercised — leave-group functionality was broken (see
+  correction above and ADR-020 for the fix).
