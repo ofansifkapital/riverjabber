@@ -81,6 +81,32 @@ def _apply_reply_to(content, reply_to):
     return content
 
 
+def _parse_stream_event(data):
+    """Parse a single riverctl JSONL event dict into a structured tuple.
+
+    Returns ``(event_type, message_id, content, author_key, nickname)``
+    where *event_type* is the JSONL ``type`` field (``"message"``,
+    ``"edit"``, ``"delete"``, or a future/unknown type), *message_id* is
+    ``str(data["message_id"])`` or ``None`` when absent, and *content* has
+    already been passed through :func:`_apply_reply_to`.
+
+    Extracted as a pure function so it can be tested without slidge or
+    River subprocess infrastructure.  Per ADR-021, only ``type:"message"``
+    is actively handled; ``"edit"`` and ``"delete"`` are returned so the
+    caller can log them and pass through as plain messages for forward
+    compatibility (riverctl README: "Bridges should key off ``type`` and
+    tolerate unknown future types").
+    """
+    event_type = data.get("type", "message")
+    raw_msg_id = data.get("message_id")
+    message_id = str(raw_msg_id) if raw_msg_id is not None else None
+    author_key = data.get("author", "Unknown")
+    nickname = data.get("nickname", "")
+    content = data.get("content", "")
+    content = _apply_reply_to(content, data.get("reply_to"))
+    return (event_type, message_id, content, author_key, nickname)
+
+
 def _parse_owner_key_from_invite_output(stdout_text):
     """Parse owner key from ``riverctl invite accept`` output.
 
@@ -293,18 +319,36 @@ class RiverMUC(LegacyMUC):
                     log.info(f"Incoming River JSON: {raw_json}")
 
                     data = json.loads(raw_json)
-                    author_key = data.get('author', 'Unknown')
-                    nickname = data.get('nickname', '')
-                    content = data.get('content', '')
+                    event_type, message_id, content, author_key, \
+                        nickname = _parse_stream_event(data)
 
-                    # If this message is a reply, prepend the quoted text
-                    # with "> " markers + double newline (D14).
-                    content = _apply_reply_to(content, data.get('reply_to'))
+                    # Per ADR-021: branch on the ``type`` field.  Only
+                    # ``type:"message"`` is actively handled; ``"edit"`` and
+                    # ``"delete"`` are logged and passed through as plain
+                    # messages for forward compatibility.  Unknown future
+                    # types get the same treatment (riverctl README:
+                    # "Bridges should key off type and tolerate unknown
+                    # future types").
+                    if event_type not in ("message", "edit", "delete"):
+                        log.warning(
+                            "Unknown stream event type %r, passing through "
+                            "as message: %s", event_type, raw_json
+                        )
+                    elif event_type in ("edit", "delete"):
+                        log.info(
+                            "Stream event type=%s message_id=%s — not yet "
+                            "handled, passing through as message (ADR-023/"
+                            "ADR-024 will handle these)",
+                            event_type, message_id,
+                        )
 
                     # Content-hash echo suppression: suppress only messages
                     # the gateway itself sent via on_message().  History replay
                     # messages from past sessions are never suppressed because
                     # their hashes are not in the sent set.
+                    # NOTE: This mechanism is superseded by ADR-022 (id_map
+                    # de-dup + author-lookup) and will be removed when ADR-022
+                    # is implemented.
                     content_hash = hash(content)
                     room_hashes = self.session._sent_hashes.get(
                         self.legacy_id, set()
@@ -319,7 +363,9 @@ class RiverMUC(LegacyMUC):
                     if content in ("joined the room", "left the room"):
                         display_name = f"{nickname}.{author_key[:8]}"
                         msg = f"{display_name}: {content}"
-                        self.get_system_participant().send_text(msg)
+                        self.get_system_participant().send_text(
+                            msg, legacy_msg_id=message_id,
+                        )
                         continue
 
                     short_hash = author_key[:8]
@@ -338,8 +384,12 @@ class RiverMUC(LegacyMUC):
                     if part.nickname != display_name:
                         part.nickname = display_name
 
-                    # Deliver the message via the official MUC router
-                    part.send_text(content)
+                    # Deliver the message via the official MUC router.
+                    # Per ADR-021: thread the River message_id as
+                    # legacy_msg_id so slidge populates id_map and the MAM
+                    # archive, enabling de-dup (ADR-022), edits (ADR-023),
+                    # and reactions (ADR-024).
+                    part.send_text(content, legacy_msg_id=message_id)
 
                 except Exception as e:
                     log.error(f"Stream decode error: {e}")
