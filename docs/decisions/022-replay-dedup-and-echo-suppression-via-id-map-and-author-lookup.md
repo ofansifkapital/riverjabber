@@ -83,7 +83,7 @@ in-memory set first (O(1), no DB hit); if not found, fall through to the
 during the common case of a subprocess reconnect within the same gateway
 process lifetime.
 
-### 2. Race-window fallback: author-lookup (in-memory, session-scoped)
+### 2. Race-window fallback: author-lookup + silent archiving (in-memory, session-scoped)
 
 There is a brief race window between `on_message()` calling
 `riverctl message send` and the echo arriving on the stream. During this
@@ -92,18 +92,39 @@ not us), but we don't know it yet (riverctl doesn't return it — see
 ADR-021), so it's not in `id_map` or `_seen_ids`. Without a fallback, the
 echo would be delivered as a new message.
 
-The fallback: record our own per-room `author` key. When a
-`type:"message"` event arrives with `author == our_author` and its
-`message_id` is not in `id_map` or `_seen_ids`, suppress it — it is the
-echo of a message we just sent. The moment we see the same `message_id`
-again (on replay), the `id_map` check takes over and the author check is
-not consulted.
+The fallback has two parts:
+
+**Identification (author-lookup):** record our own per-room `author`
+key. When a `type:"message"` event arrives with
+`author == our_author` and its `message_id` is not in `id_map` or
+`_seen_ids`, it is the echo of a message we just sent.
+
+**Handling (silent archiving, not suppression):** instead of dropping
+the echo, call `part.send_text(content, legacy_msg_id=message_id,
+archive_only=True)`. slidge archives the message in the MAM store with
+the River `message_id` attached, but does **not** deliver it to the XMPP
+client — no duplicate appears in the live chat. This uses slidge's
+`archive_only` kwarg (`slidge/core/mixins/message_text.py:84-85`),
+which is designed for exactly this purpose: "Do not send this message
+to user, but store it in the archive."
+
+The moment we see the same `message_id` again (on replay), the `id_map`
+check takes over and the echo is skipped entirely (already archived).
+
+**Why archive instead of suppress:** the XMPP client's own local echo
+(from the user hitting send) is what the user sees in their chat
+history. The River echo, if delivered, would create a duplicate.
+Archiving it silently means the MAM archive stays complete — the user's
+sent messages are in MAM for future catch-up — while the client never
+sees the duplicate. This is better hygiene than dropping the echo
+entirely, and costs only one extra kwarg (`archive_only=True`).
 
 **How we learn our own author key:** the first time `on_message()`
-successfully sends a message, the echo will arrive on the stream with our
-`author`. We record it as `self._own_author[legacy_id] = author`. On
-subsequent sends, we already know it. On a cold start with no prior
-sends, the first echo is not suppressed — a single un-suppressed echo,
+successfully sends a message, the echo will arrive on the stream with
+our `author`. We record it as `self._own_author[legacy_id] = author`.
+On subsequent sends, we already know it. On a cold start with no prior
+sends, the first echo is not archived (we don't know our author key yet)
+— it is delivered as a new message, a single un-suppressed echo,
 harmless (same trade-off as ADR-016's cold-start behavior, but now
 limited to the very first message ever sent in a session, not every
 message after every restart).
@@ -131,6 +152,14 @@ flooding. Per-room configurability is deferred to a separate future ADR.
   is an identity check (our key vs. theirs), not a content check (hash of
   text). No collision risk. Two different users sending identical text
   are correctly distinguished.
+
+- **Echoes are silently archived, not dropped.** The River echo of a
+  message we just sent is archived in slidge's MAM store via
+  `archive_only=True` (not delivered to the XMPP client, so no duplicate
+  in the live chat). This keeps the MAM archive complete: the user's sent
+  messages are in MAM for future catch-up, even though the client's own
+  local echo is what the user sees in scrollback. Costs one extra kwarg
+  compared to dropping the echo; the benefit is a correct MAM archive.
 
 - **Edits and reactions on our own messages are not suppressed.** Because
   the author-lookup fallback only applies to `type:"message"` events
@@ -177,5 +206,8 @@ flooding. Per-room configurability is deferred to a separate future ADR.
   (populates `id_map`)
 - slidge `id_map` store — `slidge.sqlite`, populated when `legacy_msg_id`
   is passed to `send_text()`
+- slidge `send_text(..., archive_only=True)` —
+  `slidge/core/mixins/message_text.py:84-85` ("Do not send this message
+  to user, but store it in the archive")
 - riverctl `message send` source (no id in output) —
   `~/.local/gits/river/cli/src/commands/message.rs:163-166`
