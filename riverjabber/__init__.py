@@ -146,14 +146,28 @@ class RiverSession(BaseSession):
     async def login(self, psw=None):
         return "Connected to River Gateway successfully!"
 
-    async def on_leave_space(self, space_legacy_id):
+
+class RiverParticipant(LegacyParticipant):
+    pass
+
+
+class RiverMUC(LegacyMUC):
+    async def update_info(self):
+        real_key = await get_real_owner_key(self.legacy_id)
+        room_name = await get_room_name(real_key)
+        if room_name:
+            self.name = f"{room_name}.{real_key[:8]} (FNRiver)"
+
+    async def on_leave(self):
         """Leave a River room when the user runs the LeaveGroup command.
 
-        Renamed from on_leave_group to on_leave_space in slidge 0.4.0.
+        In slidge 0.4.0+, the LeaveGroup command calls MUC.on_leave()
+        instead of session.on_leave_group(). This method replaces the
+        old on_leave_space() on RiverSession.
         """
-        log.info("on_leave_space called with space_legacy_id=%s", space_legacy_id)
-        real_key = await get_real_owner_key(space_legacy_id)
-        log.info("on_leave_space resolved real_key=%s", real_key)
+        legacy_id = self.legacy_id
+        real_key = await get_real_owner_key(legacy_id)
+        log.info("on_leave: leaving room %s (real_key=%s)", legacy_id, real_key)
 
         # Leave the River room
         proc = await asyncio.create_subprocess_exec(
@@ -169,8 +183,7 @@ class RiverSession(BaseSession):
             log.info("Successfully left room %s via riverctl", real_key)
 
         # Cancel the stream task and kill the subprocess for this room.
-        # Look up from session dicts — by_legacy_id() creates a new muc wrapper.
-        task = self._stream_tasks.pop(space_legacy_id, None)
+        task = self.session._stream_tasks.pop(legacy_id, None)
         if task and not task.done():
             task.cancel()
             log.info(f"Cancelled stream task for room {real_key}")
@@ -178,7 +191,7 @@ class RiverSession(BaseSession):
             log.warning("No active stream_task found for room %s", real_key)
 
         # Kill the riverctl subprocess if it's still running
-        subproc = self._stream_procs.pop(space_legacy_id, None)
+        subproc = self.session._stream_procs.pop(legacy_id, None)
         if subproc is not None:
             try:
                 subproc.kill()
@@ -189,7 +202,7 @@ class RiverSession(BaseSession):
         else:
             log.warning("No stream subprocess found for room %s", real_key)
 
-        # Remove the room from rooms.json (riverctl room leave is a stub).
+        # Remove the room from rooms.json (riverctl room leave may be a stub).
         rooms_path = os.path.expanduser("~/.local/share/riverjabber/rooms.json")
         try:
             with open(rooms_path, 'r') as f:
@@ -203,18 +216,6 @@ class RiverSession(BaseSession):
             log.error("Failed to remove room %s from rooms.json: %s", real_key, e)
 
         # slidge's LeaveGroup command already removes the bookmark
-
-
-class RiverParticipant(LegacyParticipant):
-    pass
-
-
-class RiverMUC(LegacyMUC):
-    async def update_info(self):
-        real_key = await get_real_owner_key(self.legacy_id)
-        room_name = await get_room_name(real_key)
-        if room_name:
-            self.name = f"{room_name}.{real_key[:8]} (FNRiver)"
 
     async def on_message(self, message):
         """Outgoing: XMPP client -> River Gateway -> riverctl send
