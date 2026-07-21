@@ -3,6 +3,7 @@
 from riverjabber import (
     _parse_room_list_output,
     _apply_reply_to,
+    _parse_stream_event,
     _parse_owner_key_from_invite_output,
 )
 
@@ -119,3 +120,126 @@ def test_parse_owner_key_not_found():
 
 def test_parse_owner_key_empty_output():
     assert _parse_owner_key_from_invite_output("") is None
+
+
+# ---------------------------------------------------------------------------
+# _parse_stream_event
+# ---------------------------------------------------------------------------
+
+def test_parse_stream_event_basic_message():
+    """A normal type:"message" event with all fields present."""
+    data = {
+        "type": "message",
+        "message_id": "1571083066883263764",
+        "author": "XZH7MX7W",
+        "nickname": "alice",
+        "content": "Hello world",
+        "edited": False,
+        "reactions": {},
+        "reply_to": None,
+    }
+    event_type, msg_id, content, author, nick = _parse_stream_event(data)
+    assert event_type == "message"
+    assert msg_id == "1571083066883263764"
+    assert content == "Hello world"
+    assert author == "XZH7MX7W"
+    assert nick == "alice"
+
+
+def test_parse_stream_event_negative_message_id():
+    """River message_ids are signed i64 — roughly half are negative."""
+    data = {
+        "type": "message",
+        "message_id": "-42",
+        "author": "ABC123",
+        "nickname": "bob",
+        "content": "Negative id",
+    }
+    _, msg_id, _, _, _ = _parse_stream_event(data)
+    assert msg_id == "-42"
+
+
+def test_parse_stream_event_no_type_defaults_to_message():
+    """Events without a type field default to "message"."""
+    data = {"message_id": "123", "author": "KEY", "content": "hi"}
+    event_type, _, _, _, _ = _parse_stream_event(data)
+    assert event_type == "message"
+
+
+def test_parse_stream_event_no_message_id():
+    """Events without message_id get None (e.g. system events)."""
+    data = {"type": "message", "author": "KEY", "content": "joined the room"}
+    _, msg_id, _, _, _ = _parse_stream_event(data)
+    assert msg_id is None
+
+
+def test_parse_stream_event_reply_to():
+    """Reply events get the quoted preview prepended."""
+    data = {
+        "type": "message",
+        "message_id": "999",
+        "author": "KEY",
+        "nickname": "carol",
+        "content": "I agree",
+        "reply_to": {"author": "BOB", "preview": "Original point"},
+    }
+    _, _, content, _, _ = _parse_stream_event(data)
+    assert content == "> Original point\n\nI agree"
+
+
+def test_parse_stream_event_edit_type():
+    """type:"edit" events are parsed and returned (ADR-023 will handle them)."""
+    data = {
+        "type": "edit",
+        "message_id": "777",
+        "author": "KEY",
+        "nickname": "dave",
+        "content": "Edited content",
+        "edited": True,
+    }
+    event_type, msg_id, content, author, nick = _parse_stream_event(data)
+    assert event_type == "edit"
+    assert msg_id == "777"
+    assert content == "Edited content"
+    assert author == "KEY"
+    assert nick == "dave"
+
+
+def test_parse_stream_event_delete_type():
+    """type:"delete" events are parsed and returned (future work)."""
+    data = {
+        "type": "delete",
+        "message_id": "777",
+        "author": "KEY",
+        "timestamp": "2026-07-21T12:00:00Z",
+    }
+    event_type, msg_id, content, _, _ = _parse_stream_event(data)
+    assert event_type == "delete"
+    assert msg_id == "777"
+    assert content == ""  # delete events have no content
+
+
+def test_parse_stream_event_unknown_type():
+    """Unknown future types are returned as-is for forward compatibility."""
+    data = {
+        "type": "reaction",
+        "message_id": "555",
+        "author": "KEY",
+        "content": "",
+    }
+    event_type, _, _, _, _ = _parse_stream_event(data)
+    assert event_type == "reaction"
+
+
+def test_parse_stream_event_missing_author():
+    """Missing author defaults to 'Unknown'."""
+    data = {"type": "message", "message_id": "1", "content": "hi"}
+    _, _, _, author, _ = _parse_stream_event(data)
+    assert author == "Unknown"
+
+
+def test_parse_stream_event_missing_nickname():
+    """Missing nickname defaults to empty string."""
+    data = {"type": "message", "message_id": "1", "author": "KEY", "content": "hi"}
+    _, _, _, _, nick = _parse_stream_event(data)
+    assert nick == ""
