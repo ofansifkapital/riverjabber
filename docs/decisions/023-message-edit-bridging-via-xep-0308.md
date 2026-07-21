@@ -31,10 +31,20 @@ pointing at the original message's stanza-id, and the receiving client
 inline-edits the original message. Gajim, Conversations, and jabber.el
 all support XEP-0308.
 
+Despite the name "Last Message Correction," the protocol itself does
+not enforce that only the most recent message can be corrected — the
+`<replace id>` can target any previous message by stanza-id. The "Last"
+in the name is historical (the spec was written in 2010 for the "fix a
+typo you just made" use case). River allows editing any of your own
+messages with no time limit (confirmed by Ian Clarke, 2026-07-21), and
+XEP-0308 supports this: the receiving side applies the correction to
+whatever message matches the `replace` id, regardless of age.
+
 slidge 0.4.1 exposes this via `LegacyParticipant.correct(legacy_msg_id,
 new_text)` (in `slidge/core/mixins/message_text.py:120`). It looks up the
 XMPP stanza-id via `id_map`, sets the `<replace/>` element, and sends the
-correction stanza. The `legacy_msg_id` argument is the River
+correction stanza. It has no "last message" check — it will correct any
+`legacy_msg_id` in `id_map`. The `legacy_msg_id` argument is the River
 `message_id` — which, after ADR-021, is what we pass to `send_text()` on
 the original delivery, so `id_map` has the mapping.
 
@@ -121,6 +131,19 @@ which is correct XEP-0308 behavior).
   separate new messages.
 
 - **XMPP-side edits now propagate to River** via `riverctl message edit`.
+
+- **Asymmetry between receiving and sending edits.** River → XMPP edits
+  work for any message regardless of age (the XEP-0308 `<replace id>`
+  targets any stanza-id, slidge's `correct()` has no "last" check, and
+  jabber.el's receiving side applies corrections to any matching message
+  in its DB). XMPP → River edits are limited by the XMPP client's UI:
+  jabber.el's `jabber-correct-last-message` command (`C-c C-e`) only
+  lets you correct your most recently sent message (it walks backward to
+  find the last `:local` message). This is a client UI limitation, not a
+  protocol or gateway limitation — `riverctl message edit` accepts any
+  `message_id`, and riverjabber's `on_message()` will forward any
+  `message.replace` it receives. A client that supports correcting older
+  messages would work without gateway changes.
 
 - **Depends on ADR-021** (`id_map` population) and **ADR-022** (de-dup,
   so that the original message is in `id_map` and `part.correct()` can
