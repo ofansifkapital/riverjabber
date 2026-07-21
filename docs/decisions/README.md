@@ -28,9 +28,19 @@ decision with its context, rationale, and consequences.
 | [018](018-test-suite-with-pure-function-extraction.md) | Test suite with pure-function extraction | Accepted |
 | [019](019-slidge-0.4.0-compatibility.md) | Slidge 0.4.0 compatibility | Accepted |
 | [020](020-slidge-0.4.1-bump-and-on-leave-fix.md) | Slidge 0.4.1 bump and on_leave fix | Accepted |
+| [021](021-message-identity-via-river-message-id.md) | Message identity via River `message_id` | Accepted |
+| [022](022-replay-dedup-and-echo-suppression-via-id-map-and-author-lookup.md) | Replay de-dup and echo suppression via `id_map` and author-lookup | Accepted |
+| [023](023-message-edit-bridging-via-xep-0308.md) | Message edit bridging via XEP-0308 | Accepted |
+| [024](024-emoji-reactions-bridging-via-xep-0444.md) | Emoji reactions bridging via XEP-0444 | Accepted |
 
 ## Superseded decisions
 
 - [ADR-016](016-content-hash-echo-suppression-replaces-nickname-based-suppression.md)
   supersedes the nickname-based echo suppression originally described
   in [ADR-002](002-nickname-derived-from-xmpp-username.md).
+- [ADR-022](022-replay-dedup-and-echo-suppression-via-id-map-and-author-lookup.md)
+  supersedes [ADR-016](016-content-hash-echo-suppression-replaces-nickname-based-suppression.md).
+  Content-hash echo suppression is replaced by `message_id`-based
+  `id_map` de-duplication (durable) plus author-lookup (race-window
+  fallback), now that River's `message_id` is threaded through the
+  pipeline ([ADR-021](021-message-identity-via-river-message-id.md)).
