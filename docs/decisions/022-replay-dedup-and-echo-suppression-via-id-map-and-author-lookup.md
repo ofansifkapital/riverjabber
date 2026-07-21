@@ -95,7 +95,8 @@ echo would be delivered as a new message.
 The fallback has two parts:
 
 **Identification (author-lookup):** record our own per-room `author`
-key. When a `type:"message"` event arrives with
+key (the `MemberId` that appears in the `author` field of our messages
+on the stream). When a `type:"message"` event arrives with
 `author == our_author` and its `message_id` is not in `id_map` or
 `_seen_ids`, it is the echo of a message we just sent.
 
@@ -119,18 +120,51 @@ sent messages are in MAM for future catch-up — while the client never
 sees the duplicate. This is better hygiene than dropping the echo
 entirely, and costs only one extra kwarg (`archive_only=True`).
 
-**How we learn our own author key:** when `on_message()` successfully
-sends a message, the echo will eventually arrive on the stream with our
-`author`. (Other users' messages may arrive on the stream *before* our
-echo — that is fine, the author-lookup check is per-message, not "the
-first message after send.") When an echo arrives and we don't yet have
-`_own_author` for this room, we record it as
-`self._own_author[legacy_id] = author`. On subsequent sends, we already
-know it. On a cold start with no prior sends, the first echo is not
-archived (we don't know our author key yet) — it is delivered as a new
-message, a single un-suppressed echo, harmless (same trade-off as
-ADR-016's cold-start behavior, but now limited to the very first
-message ever sent in a session, not every message after every restart).
+**BLOCKED: How we learn our own author key.** The original design
+proposed learning our `MemberId` from the first echo that arrives after
+we send a message. This is **fundamentally broken**: when we first join
+a room and don't know our own `MemberId`, we cannot distinguish "this
+incoming message is my echo" from "this incoming message is someone
+else's" — that distinction *is* what we need the `MemberId` for. The
+logic is circular. If another user's message arrives before our echo,
+we would wrongly record their `MemberId` as ours, silently archiving
+their messages and delivering our own echoes as duplicates.
+
+Riverctl knows our `MemberId` (it stores our signing key in
+`rooms.json`, and `MemberId = BLAKE3(verifying_key_bytes)` — see
+`common/src/room_state/member.rs:714-723`), but does not expose it
+through any subcommand. `riverctl room list` outputs only `name`,
+`owner_key`, and `contract_key`. `riverctl member list` outputs all
+members' `member_id` and `nickname` but does not flag which one is
+"you."
+
+We have requested an upstream riverctl improvement to expose our own
+`MemberId` directly — either a `riverctl identity whoami <room>`
+command or a `self_member_id` field in `riverctl room list --format
+json` output. This request has been raised with Ian Clarke (Freenet
+lead developer) on the Freenet River development room on 2026-07-21;
+we are awaiting his response.
+
+**Until the upstream change ships:** the author-lookup fallback is
+**not functional on cold start**. We cannot identify our own echoes
+without our `MemberId`, and we cannot learn it reliably from the
+stream. The consequences are:
+
+- The `id_map` de-dup (primary mechanism, section 1 above) works
+  correctly regardless — it does not need our `MemberId`.
+- On cold start, before we've learned our `MemberId`, our own
+  freshly-sent messages echo back and appear as duplicates in the XMPP
+  client. This is annoying but non-fatal: it self-corrects once the
+  upstream fix ships and we can read our `MemberId` on startup.
+- Replays of our own *old* messages on cold start are handled correctly
+  by `id_map` (they're already there from prior deliveries), so the
+  cold-start duplication is limited to *new* sends, not replays.
+
+**Implementation note:** once the upstream fix is available, the
+implementation is straightforward — read our `MemberId` during
+`RiverBookmarks.fill()` (which already calls `riverctl room list`) and
+store it as `self._own_author[legacy_id]` before any stream starts. No
+crypto dependencies, no heuristics.
 
 ### 3. Bump `--initial-messages` from 100 to 500
 
@@ -145,16 +179,20 @@ flooding. Per-room configurability is deferred to a separate future ADR.
   (`self.session._sent_hashes`) and all hash-based suppression logic in
   `stream_from_river()` and `on_message()` are deleted. They are replaced
   by `_seen_ids` (in-memory message_id set) and `_own_author` (per-room
-  author key dict).
+  MemberId dict, populated from riverctl once the upstream fix ships).
 
 - **Replay flooding is eliminated.** Restarting the gateway or
   reconnecting the stream no longer re-delivers messages already in the
-  MAM archive.
+  MAM archive. This works regardless of whether we know our own
+  `MemberId` — `id_map` de-dup does not require it.
 
-- **The race window is handled by identity, not content.** Author-lookup
-  is an identity check (our key vs. theirs), not a content check (hash of
-  text). No collision risk. Two different users sending identical text
-  are correctly distinguished.
+- **Echo suppression is blocked on upstream riverctl.** The
+  author-lookup + `archive_only` design is correct, but we cannot
+  identify our own echoes without our own `MemberId`, and riverctl does
+  not currently expose it. Until the upstream fix ships (request sent to
+  Ian Clarke 2026-07-21), freshly-sent messages on cold start will
+  appear as duplicates in the XMPP client. This is non-fatal and
+  self-corrects once we can read our `MemberId` on startup.
 
 - **Echoes are silently archived, not dropped.** The River echo of a
   message we just sent is archived in slidge's MAM store via
@@ -172,18 +210,21 @@ flooding. Per-room configurability is deferred to a separate future ADR.
   recorded), our own edits and reactions surface correctly.
 
 - **Cold-start edge case.** On a completely fresh session (no prior
-  sends, no `_own_author` recorded), the first message the XMPP user
-  sends will echo once. This is a single message, harmless, and
-  self-corrects after the first echo is recorded.
+  sends, `_own_author` not yet known), the XMPP user's freshly-sent
+  messages will echo as duplicates until the upstream riverctl fix
+  ships and we can read our `MemberId` on startup. This is the
+  known limitation described in the "BLOCKED" section above.
 
-- **Future improvement: upstream riverctl patch.** If `riverctl message
-  send` is patched to return the assigned `message_id` in its JSON output
-  (currently a hardcoded `{"status":"success","message":"sent"}` — see
+- **Future improvement: upstream riverctl patch for `message_id` at
+  send time.** Separately from the `MemberId` request above, if
+  `riverctl message send` is patched to return the assigned
+  `message_id` in its JSON output (currently a hardcoded
+  `{"status":"success","message":"sent"}` — see
   `~/.local/gits/river/cli/src/commands/message.rs:163-166`), the
-  `on_message()` path could record the id into `_seen_ids` at send time,
-  eliminating the race window and the need for author-lookup entirely.
-  This is a desirable upstream contribution to the river project but is
-  not a dependency for this design.
+  `on_message()` path could record the id into `_seen_ids` at send
+  time, eliminating the race window and the need for author-lookup
+  entirely. This is a second desirable upstream contribution to the
+  river project; the `MemberId` request is the higher priority.
 
 - **Why the River WebUI doesn't have this problem.** The WebUI uses
   optimistic local application: it signs the message locally
