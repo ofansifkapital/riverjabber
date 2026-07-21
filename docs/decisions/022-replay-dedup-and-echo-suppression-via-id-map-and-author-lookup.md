@@ -139,11 +139,18 @@ members' `member_id` and `nickname` but does not flag which one is
 "you."
 
 We have requested an upstream riverctl improvement to expose our own
-`MemberId` directly — either a `riverctl identity whoami <room>`
-command or a `self_member_id` field in `riverctl room list --format
-json` output. This request has been raised with Ian Clarke (Freenet
-lead developer) on the Freenet River development room on 2026-07-21;
-we are awaiting his response.
+`MemberId` directly — specifically, a `self_member_id` field in
+`riverctl room list --format json` output. This piggybacks on a call
+riverjabber already makes (`RiverBookmarks.fill()` calls `riverctl
+room list` on startup), so we get our `MemberId` for every room as a
+side effect of an existing call, with zero extra subprocesses.
+
+Ian Clarke (Freenet lead developer) has confirmed he will implement
+this in `riverctl room list --format json` and cut a new riverctl
+release (confirmed on the Freenet River development room on
+2026-07-21). Once the new release ships, we upgrade riverctl and
+verify `self_member_id` appears in the JSON output before updating
+this ADR and implementing the echo-suppression fallback.
 
 **Until the upstream change ships:** the author-lookup fallback is
 **not functional on cold start**. We cannot identify our own echoes
@@ -186,13 +193,15 @@ flooding. Per-room configurability is deferred to a separate future ADR.
   MAM archive. This works regardless of whether we know our own
   `MemberId` — `id_map` de-dup does not require it.
 
-- **Echo suppression is blocked on upstream riverctl.** The
+- **Echo suppression is blocked on upstream riverctl release.** The
   author-lookup + `archive_only` design is correct, but we cannot
   identify our own echoes without our own `MemberId`, and riverctl does
-  not currently expose it. Until the upstream fix ships (request sent to
-  Ian Clarke 2026-07-21), freshly-sent messages on cold start will
-  appear as duplicates in the XMPP client. This is non-fatal and
-  self-corrects once we can read our `MemberId` on startup.
+  not currently expose it. Ian Clarke has confirmed a `self_member_id`
+  field will be added to `riverctl room list --format json` in an
+  upcoming release (2026-07-21). Until we upgrade and verify,
+  freshly-sent messages on cold start will appear as duplicates in the
+  XMPP client. Non-fatal; self-corrects once we can read our `MemberId`
+  on startup.
 
 - **Echoes are silently archived, not dropped.** The River echo of a
   message we just sent is archived in slidge's MAM store via
