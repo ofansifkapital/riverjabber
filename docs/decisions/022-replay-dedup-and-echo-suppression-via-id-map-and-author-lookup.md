@@ -119,15 +119,18 @@ sent messages are in MAM for future catch-up — while the client never
 sees the duplicate. This is better hygiene than dropping the echo
 entirely, and costs only one extra kwarg (`archive_only=True`).
 
-**How we learn our own author key:** the first time `on_message()`
-successfully sends a message, the echo will arrive on the stream with
-our `author`. We record it as `self._own_author[legacy_id] = author`.
-On subsequent sends, we already know it. On a cold start with no prior
-sends, the first echo is not archived (we don't know our author key yet)
-— it is delivered as a new message, a single un-suppressed echo,
-harmless (same trade-off as ADR-016's cold-start behavior, but now
-limited to the very first message ever sent in a session, not every
-message after every restart).
+**How we learn our own author key:** when `on_message()` successfully
+sends a message, the echo will eventually arrive on the stream with our
+`author`. (Other users' messages may arrive on the stream *before* our
+echo — that is fine, the author-lookup check is per-message, not "the
+first message after send.") When an echo arrives and we don't yet have
+`_own_author` for this room, we record it as
+`self._own_author[legacy_id] = author`. On subsequent sends, we already
+know it. On a cold start with no prior sends, the first echo is not
+archived (we don't know our author key yet) — it is delivered as a new
+message, a single un-suppressed echo, harmless (same trade-off as
+ADR-016's cold-start behavior, but now limited to the very first
+message ever sent in a session, not every message after every restart).
 
 ### 3. Bump `--initial-messages` from 100 to 500
 
