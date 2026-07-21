@@ -78,10 +78,14 @@ info "Installing Freenet daemon"
 if command -v freenet >/dev/null 2>&1; then
     success "freenet already installed: $(command -v freenet)"
 else
-    # The install script sets up a systemd service by default.
-    # On a dispVM without sudo-for-system-service, it falls back to
-    # a user service with lingering. Either is fine for testing.
-    curl -fsSL https://freenet.org/install.sh | sh
+    # Download the install script to a temp file so we can pipe answers
+    # to stdin (curl | sh reads the script itself from stdin and takes
+    # the y/n answer from /dev/tty, which we cannot pipe to).
+    freenet_installer=$(mktemp)
+    curl -fsSL https://freenet.org/install.sh -o "${freenet_installer}"
+    # Answer "y" to the service setup prompt (default is Y anyway)
+    printf 'y\n' | sh "${freenet_installer}"
+    rm -f "${freenet_installer}"
     success "Freenet daemon installed"
 fi
 
