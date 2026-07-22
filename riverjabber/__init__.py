@@ -14,6 +14,7 @@ import os
 import asyncio
 import json
 import logging
+from collections import deque
 
 from slidge import BaseGateway, BaseSession
 from slidge.contact import LegacyRoster
@@ -122,6 +123,17 @@ class RiverSession(BaseSession):
         # a message we just sent — archive it silently (archive_only=True)
         # instead of delivering a duplicate to the XMPP client.
         self._own_author = {}  # legacy_id → MemberId string
+        # ADR-023: pending XMPP stanza-ids for user-sent messages that
+        # have not yet been echoed back by River.  When on_message()
+        # sends a message via riverctl, it can't return the River
+        # message_id (riverctl doesn't provide it).  The dispatcher
+        # calls echo() after on_message() returns; we stash the XMPP
+        # stanza id (msg.get_id()) here.  When the echo event arrives
+        # via the stream with the real River message_id, we pop the
+        # stashed XMPP id and populate id_map so that outgoing edits
+        # (XEP-0308) can translate the XMPP replace id back to the
+        # River message_id.
+        self._pending_xmpp_ids = {}  # legacy_id → deque[str]
 
     async def login(self, psw=None):
         return "Connected to River Gateway successfully!"
@@ -197,6 +209,32 @@ class RiverMUC(LegacyMUC):
 
         # slidge's LeaveGroup command already removes the bookmark
 
+    async def echo(self, msg, legacy_msg_id=None):
+        """Override to stash the XMPP stanza id for ADR-023.
+
+        The dispatcher calls echo() after on_message() returns.
+        msg.get_id() is the XMPP stanza id that jabber.el assigned to
+        the outgoing message (e.g. "emacs-msg-1784753748.752764").
+
+        We stash it in a per-room deque.  When the echo event arrives
+        via the stream with the real River message_id, the stream
+        handler pops the stashed XMPP id and populates id_map
+        (set_origin) so that outgoing XEP-0308 edits can translate
+        the XMPP replace id back to the River message_id.
+        """
+        xmpp_id = msg.get_id()
+        if xmpp_id:
+            pending = self.session._pending_xmpp_ids.get(self.legacy_id)
+            if pending is None:
+                pending = deque(maxlen=50)
+                self.session._pending_xmpp_ids[self.legacy_id] = pending
+            pending.append(xmpp_id)
+            log.debug(
+                "Stashed pending XMPP id %s for room %s (queue len=%d)",
+                xmpp_id, self.legacy_id, len(pending),
+            )
+        return await super().echo(msg, legacy_msg_id)
+
     async def on_message(self, message):
         """Outgoing: XMPP client -> River Gateway -> riverctl
 
@@ -207,9 +245,14 @@ class RiverMUC(LegacyMUC):
         ADR-023: if ``message.replace`` is set, the XMPP client is
         editing a previously-sent message (XEP-0308).  slidge's
         dispatcher translates the XMPP ``replace`` id to the legacy
-        message_id before calling ``on_message()``, so
-        ``message.replace`` is already the River ``message_id``.  We
-        call ``riverctl message edit`` instead of ``message send``.
+        message_id via ``_xmpp_msg_id_to_legacy()`` before calling
+        ``on_message()``.  This translation queries ``id_map``'s
+        ``GroupMessagesOrigin`` table, which we populate in the echo
+        suppression path (``stream.py``) when River echoes back the
+        real message_id.  If the lookup fails, ``message.replace``
+        falls back to the raw XMPP stanza id — we log a warning.
+
+        We call ``riverctl message edit`` instead of ``message send``.
 
         ADR-022: echo suppression is no longer handled here.  The stream
         handler identifies our echoes via ``_own_author`` (MemberId
@@ -222,10 +265,23 @@ class RiverMUC(LegacyMUC):
         # ADR-023: outgoing edit (XMPP → River)
         replace_id = message.replace
         if replace_id is not None:
+            # If id_map was populated (echo suppression path), the
+            # dispatcher translated the XMPP replace id to the River
+            # message_id.  If not, replace_id is the raw XMPP stanza
+            # id (e.g. "emacs-msg-...") and riverctl will reject it.
+            try:
+                int(replace_id)
+            except (ValueError, TypeError):
+                log.warning(
+                    "replace_id=%r is not a valid River message_id — "
+                    "id_map lookup failed (message was likely sent "
+                    "before the gateway populated the mapping). "
+                    "Edit will probably fail.",
+                    replace_id,
+                )
             log.info(
-                "Bridging outgoing edit: riverctl message edit %s %s "
-                "(XMPP replace id=%s)",
-                real_key, replace_id, replace_id,
+                "Bridging outgoing edit: riverctl message edit %s %s",
+                real_key, replace_id,
             )
             proc = await asyncio.create_subprocess_exec(
                 RIVERCTL_PATH, "--config-dir", CONFIG_DIR,

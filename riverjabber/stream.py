@@ -228,6 +228,12 @@ async def handle_stream(muc):
                 # return the id at send time, so it's not in id_map yet).
                 # Archive it silently — the MAM store gets it, but the
                 # XMPP client doesn't see a duplicate.
+                #
+                # ADR-023: also populate id_map (set_origin) so that
+                # outgoing XEP-0308 edits can translate the XMPP replace
+                # id back to the River message_id.  The XMPP stanza id
+                # was stashed by RiverMUC.echo() when the message was
+                # originally sent.
                 own_author = muc.session._own_author.get(legacy_id)
                 if (
                     own_author
@@ -253,6 +259,32 @@ async def handle_stream(muc):
                         legacy_msg_id=message_id,
                         archive_only=True,
                     )
+
+                    # ADR-023: populate id_map so outgoing edits can
+                    # translate XMPP replace id → River message_id.
+                    pending = muc.session._pending_xmpp_ids.get(
+                        legacy_id
+                    )
+                    if pending:
+                        xmpp_id = pending.popleft()
+                        with muc.xmpp.store.session() as orm:
+                            muc.xmpp.store.id_map.set_origin(
+                                orm, muc.stored.id,
+                                str(message_id), xmpp_id,
+                            )
+                            orm.commit()
+                        log.info(
+                            "Populated id_map: river_msg_id=%s → "
+                            "xmpp_id=%s (for outgoing edits)",
+                            message_id, xmpp_id,
+                        )
+                    else:
+                        log.debug(
+                            "No pending XMPP id for echo message_id=%s "
+                            "(edit mapping not populated)",
+                            message_id,
+                        )
+
                     # Record so subsequent replays skip entirely.
                     room_seen.add(message_id)
                     muc.session._seen_ids[legacy_id] = room_seen
