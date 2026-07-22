@@ -2,6 +2,7 @@
 
 from riverjabber import (
     _parse_room_list_output,
+    _parse_room_list_json,
     _apply_reply_to,
     _parse_stream_event,
     _parse_owner_key_from_invite_output,
@@ -66,6 +67,57 @@ Room: Test
 """
     result = _parse_room_list_output(output)
     assert result == [("AbCdEf12345", "Test")]
+
+
+# ---------------------------------------------------------------------------
+# _parse_room_list_json (ADR-022)
+# ---------------------------------------------------------------------------
+
+def test_parse_room_list_json_single_room():
+    """Parse a single room with self_member_id (ADR-022)."""
+    output = '[{"name": "Freenet", "owner_key": "4uNUKFzZQCnzo4K2ecZ16cMsYEEfoaRS35z6exEsbvm4", "contract_key": "7Z8Nf1Fx5WsGRfc1AzH23bQBXDhmQFt8FgAKGw9poWXN", "self_member_id": "XZH7MX7Wabcdef", "signing_key_source": "stored"}]'
+    result = _parse_room_list_json(output)
+    assert len(result) == 1
+    assert result[0] == (
+        "4uNUKFzZQCnzo4K2ecZ16cMsYEEfoaRS35z6exEsbvm4",
+        "Freenet",
+        "XZH7MX7Wabcdef",
+    )
+
+
+def test_parse_room_list_json_multiple_rooms():
+    """Parse multiple rooms, each with its own self_member_id."""
+    output = '''[
+        {"name": "Freenet", "owner_key": "KeyAAA", "contract_key": "CK1", "self_member_id": "MemAAA", "signing_key_source": "stored"},
+        {"name": "Off Topic", "owner_key": "KeyBBB", "contract_key": "CK2", "self_member_id": "MemBBB", "signing_key_source": "stored"}
+    ]'''
+    result = _parse_room_list_json(output)
+    assert len(result) == 2
+    assert result[0][1] == "Freenet"
+    assert result[0][2] == "MemAAA"
+    assert result[1][1] == "Off Topic"
+    assert result[1][2] == "MemBBB"
+
+
+def test_parse_room_list_json_empty():
+    """Empty room list (no rooms joined)."""
+    assert _parse_room_list_json("[]") == []
+
+
+def test_parse_room_list_json_missing_self_member_id():
+    """Older riverctl without self_member_id — field is None."""
+    output = '[{"name": "Test", "owner_key": "Key123", "contract_key": "CK"}]'
+    result = _parse_room_list_json(output)
+    assert len(result) == 1
+    assert result[0] == ("Key123", "Test", None)
+
+
+def test_parse_room_list_json_null_self_member_id():
+    """Explicit null self_member_id (e.g. not a member of the room)."""
+    output = '[{"name": "Test", "owner_key": "Key123", "contract_key": "CK", "self_member_id": null, "signing_key_source": "stored"}]'
+    result = _parse_room_list_json(output)
+    assert len(result) == 1
+    assert result[0][2] is None
 
 
 # ---------------------------------------------------------------------------
