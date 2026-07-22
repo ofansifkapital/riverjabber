@@ -137,6 +137,25 @@ by `echo()`:
    `emacs-msg-1784753748.752764`). We stash it in a per-room
    `deque` (`session._pending_xmpp_ids`), then call `super().echo()`.
 
+   **Filtering:** The dispatcher calls `echo()` for *every* outgoing
+   MUC message, not just real text messages. We must only stash ids
+   for messages that will produce a River echo event (i.e.,
+   `type:"message"` with our author). Two cases are filtered out:
+
+   - **Correction messages** (`<replace/>` present): Edit echoes
+     come back as `type:"edit"` via the stream, which takes the edit
+     branch and never reaches the echo suppression path that pops
+     the queue. Stashing these would leave orphaned entries.
+   - **Chat-state notifications** (no `<body/>`): jabber.el sends
+     `<active xmlns="http://jabber.org/protocol/chatstates"/>`
+     typing indicators with no body. The dispatcher calls `echo()`
+     for these, but `__dispatch_msg` returns `None` without calling
+     `on_message()` — no River echo event comes back. Stashing these
+     would misalign the FIFO queue and cause subsequent normal
+     messages to pop the wrong XMPP id.
+
+   The guard is: `if xmpp_id and not is_correction and has_body:`.
+
 2. **Echo suppression path** (`stream.py`): When the echo event
    arrives via the stream with the real River `message_id`, we pop
    the stashed XMPP id from the queue and call
@@ -201,6 +220,41 @@ testing on 2026-07-23.
 - **Deletes are not handled.** `type:"delete"` events are logged and
   dropped. Future work may bridge these to XEP-0424 retraction via
   `part.retract()`, but the user has decided to defer this.
+
+## Known limitations (observed in production testing, 2026-07-22/23)
+
+### jabber.el "rejected correction" warning on outgoing edits
+
+When the user edits a message from jabber.el, the full round-trip is:
+jabber.el sends `<replace>` → gateway calls `riverctl message edit` →
+River echoes `type:"edit"` → gateway bridges it as `part.correct()` →
+sends a `<replace>` correction stanza back to jabber.el.
+
+jabber.el **rejects** this echo correction with the message:
+
+```
+XEP-0308: rejected correction from <room>/<participant> for message by <room>/<user>
+```
+
+This happens because the echo correction comes from the MUC participant
+JID (`user.HASH`) while jabber.el's XEP-0308 implementation checks that
+the correction sender matches the original message sender (`user`). The
+edit itself works — River applies it, jabber.el shows "(edited)". The
+rejection only affects the redundant echo stanza. This is a jabber.el
+client-side strictness, not a gateway bug. Suppressing the echo
+correction for own-author edits would break multi-client scenarios
+where a second XMPP client needs to see the correction.
+
+### First incoming edit after reconnect/redeploy may be skipped
+
+When the stream reconnects (e.g. after a gateway restart or redeploy),
+`--initial-messages 500` replays recent messages. If a message was
+edited while the gateway was down, the replay delivers its current
+state as `type:"message"` with `edited:true`, which gets added to
+`_seen_ids`. When the real-time `type:"edit"` event arrives for the
+same `message_id`, it is skipped by de-dup. This only affects the
+transition window during reconnect. The edited *content* is still
+delivered (as a `type:"message"`), just not as an in-place correction.
 
 ## References
 
