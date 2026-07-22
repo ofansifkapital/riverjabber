@@ -223,7 +223,15 @@ class RiverMUC(LegacyMUC):
         the XMPP replace id back to the River message_id.
         """
         xmpp_id = msg.get_id()
-        if xmpp_id:
+        # Don't stash for correction/edit messages — the dispatcher
+        # calls echo() for EVERY outgoing message including edits
+        # (messages with <replace/>).  Edit echoes come back as
+        # type:"edit" via the stream, which takes the edit branch and
+        # never reaches the echo suppression path that pops the queue.
+        # Stashing edit ids would misalign the FIFO queue and cause
+        # subsequent normal messages to pop the wrong XMPP id.
+        is_correction = msg.get_plugin("replace", check=True) is not None
+        if xmpp_id and not is_correction:
             pending = self.session._pending_xmpp_ids.get(self.legacy_id)
             if pending is None:
                 pending = deque(maxlen=50)
