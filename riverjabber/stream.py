@@ -4,10 +4,11 @@ This module contains :func:`handle_stream`, the core event loop that
 reads ``riverctl message stream`` JSONL output and delivers messages to
 the XMPP MUC via slidge's participant API.
 
-ADR-022 (replay de-dup + echo suppression), ADR-023 (edit bridging via
-``correct()``), and ADR-024 (reaction bridging via ``react()``) will all
-modify this file.  Keeping the stream loop here scopes each ADR's diff
-to ``stream.py`` + tests, rather than the gateway's class hierarchy.
+ADR-022 (replay de-dup + echo suppression) and ADR-023 (edit bridging
+via ``correct()``) modify this file.  ADR-024 (reaction bridging via
+``react()``) will also modify it.  Keeping the stream loop here scopes
+each ADR's diff to ``stream.py`` + tests, rather than the gateway's
+class hierarchy.
 """
 
 import asyncio
@@ -103,24 +104,70 @@ async def handle_stream(muc):
                 event_type, message_id, content, author_key, \
                     nickname = _parse_stream_event(data)
 
-                # Per ADR-021: branch on the ``type`` field.  Only
-                # ``type:"message"`` is actively handled; ``"edit"`` and
-                # ``"delete"`` are logged and passed through as plain
-                # messages for forward compatibility.  Unknown future
-                # types get the same treatment (riverctl README:
-                # "Bridges should key off type and tolerate unknown
-                # future types").
-                if event_type not in ("message", "edit", "delete"):
+                # Per ADR-021/023: branch on the ``type`` field.
+                #
+                # ``type:"message"`` → existing de-dup + delivery path.
+                # ``type:"edit"``     → ADR-023: bridge as XEP-0308
+                #                       correction via part.correct().
+                # ``type:"delete"``   → log and skip (future work, ADR
+                #                       for retraction not yet written).
+                # Unknown future types → log a warning and pass through
+                #   as a plain message, per riverctl's forward-compat
+                #   guidance ("Bridges should key off type and tolerate
+                #   unknown future types").
+
+                # ---------------------------------------------------
+                # ADR-023: incoming edit (River → XMPP)
+                # ---------------------------------------------------
+                # Edits carry the same message_id as the original
+                # message.  They must NOT enter the de-dup path — the
+                # original is already in _seen_ids/MAM, so de-dup would
+                # silently drop the edit.  Instead, look up the
+                # participant and call part.correct(legacy_msg_id,
+                # new_text), which sends a XEP-0308 <replace/> stanza.
+                if event_type == "edit":
+                    if message_id is None:
+                        log.warning(
+                            "Edit event without message_id, skipping: %s",
+                            raw_json,
+                        )
+                        continue
+
+                    short_hash = author_key[:8]
+                    display_name = (
+                        f"{nickname}.{short_hash}" if nickname else short_hash
+                    )
+                    part = await muc.get_participant(
+                        display_name, occupant_id=author_key, store=False
+                    )
+                    if part.nickname != display_name:
+                        part.nickname = display_name
+
+                    log.info(
+                        "Bridging edit message_id=%s author=%s as "
+                        "XEP-0308 correction",
+                        message_id, author_key,
+                    )
+                    part.correct(message_id, content)
+                    continue
+
+                # ---------------------------------------------------
+                # ADR-023: delete events are logged and skipped.
+                # Future work: bridge as XEP-0424 retraction via
+                # part.retract().
+                # ---------------------------------------------------
+                if event_type == "delete":
+                    log.info(
+                        "Delete event message_id=%s — not bridged "
+                        "(future work)",
+                        message_id,
+                    )
+                    continue
+
+                if event_type != "message":
                     log.warning(
                         "Unknown stream event type %r, passing through "
                         "as message: %s", event_type, raw_json
-                    )
-                elif event_type in ("edit", "delete"):
-                    log.info(
-                        "Stream event type=%s message_id=%s — not yet "
-                        "handled, passing through as message (ADR-023/"
-                        "ADR-024 will handle these)",
-                        event_type, message_id,
                     )
 
                 # ---------------------------------------------------

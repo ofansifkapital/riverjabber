@@ -198,11 +198,18 @@ class RiverMUC(LegacyMUC):
         # slidge's LeaveGroup command already removes the bookmark
 
     async def on_message(self, message):
-        """Outgoing: XMPP client -> River Gateway -> riverctl send
+        """Outgoing: XMPP client -> River Gateway -> riverctl
 
         In slidge 0.4.0+, the dispatcher calls recipient.on_message()
         instead of session.on_text(). The message is an XMPPTextMessage
         with a .body attribute containing the text.
+
+        ADR-023: if ``message.replace`` is set, the XMPP client is
+        editing a previously-sent message (XEP-0308).  slidge's
+        dispatcher translates the XMPP ``replace`` id to the legacy
+        message_id before calling ``on_message()``, so
+        ``message.replace`` is already the River ``message_id``.  We
+        call ``riverctl message edit`` instead of ``message send``.
 
         ADR-022: echo suppression is no longer handled here.  The stream
         handler identifies our echoes via ``_own_author`` (MemberId
@@ -212,6 +219,31 @@ class RiverMUC(LegacyMUC):
         real_key = await get_real_owner_key(self.legacy_id)
         text = message.body
 
+        # ADR-023: outgoing edit (XMPP → River)
+        replace_id = message.replace
+        if replace_id is not None:
+            log.info(
+                "Bridging outgoing edit: riverctl message edit %s %s "
+                "(XMPP replace id=%s)",
+                real_key, replace_id, replace_id,
+            )
+            proc = await asyncio.create_subprocess_exec(
+                RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
+                "message", "edit", real_key, replace_id, text,
+                "--format", "json",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE
+            )
+            stdout, stderr = await proc.communicate()
+
+            if proc.returncode != 0:
+                log.error(f"Failed to edit message: {stderr.decode()}")
+                raise Exception(
+                    f"River failed to edit: {stderr.decode().strip()}"
+                )
+            return
+
+        # Normal new-message path
         proc = await asyncio.create_subprocess_exec(
             RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
             "message", "send", real_key, text, "--format", "json",
