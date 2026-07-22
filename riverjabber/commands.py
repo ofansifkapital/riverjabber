@@ -92,7 +92,7 @@ class CmdRooms(Command):
             return "No joined rooms."
 
         lines = [f"{len(rooms)} room(s) found:", ""]
-        for real_key, room_name in rooms:
+        for real_key, room_name, _member_id in rooms:
             lower_key = real_key.lower()
             lines.append(f"  {room_name}")
             lines.append(f"    Join: xmpp:{lower_key}@riverjabber.localhost?join")

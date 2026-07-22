@@ -27,6 +27,7 @@ from .riverctl import (
     get_real_owner_key,
     get_room_name,
     _parse_room_list_output,
+    _parse_room_list_json,
     _apply_reply_to,
     _parse_stream_event,
     _parse_owner_key_from_invite_output,
@@ -39,6 +40,7 @@ log = logging.getLogger(__name__)
 # Re-export pure functions for backward-compatible test imports.
 __all__ = [
     "_parse_room_list_output",
+    "_parse_room_list_json",
     "_apply_reply_to",
     "_parse_stream_event",
     "_parse_owner_key_from_invite_output",
@@ -74,11 +76,27 @@ class RiverRoster(LegacyRoster):
 
 class RiverBookmarks(LegacyBookmarks):
     async def fill(self):
-        """Fetches joined rooms on login so the client knows they exist"""
+        """Fetches joined rooms on login so the client knows they exist.
+
+        Also populates ``session._own_author`` with our per-room
+        ``MemberId`` (from ``self_member_id`` in the JSON output) so the
+        stream handler can identify and silently archive our own echoes
+        (ADR-022).
+        """
         rooms = await _riverctl_room_list()
-        for real_key, room_name in rooms:
+        for real_key, room_name, self_member_id in rooms:
             muc = await self.by_legacy_id(real_key.lower())
             muc.name = f"{room_name}.{real_key[:8]} (FNRiver)"
+
+            # ADR-022: record our own MemberId for echo suppression.
+            # self_member_id is None on older riverctl; the echo
+            # fallback simply won't fire until we upgrade.
+            if self_member_id:
+                self.session._own_author[real_key.lower()] = self_member_id
+                log.debug(
+                    "Recorded own MemberId for room %s: %s",
+                    real_key, self_member_id,
+                )
 
             # SLIDGE RULE #1: Do NOT start listeners here!
             # Let the client initiate the connection when the user opens the chat.
@@ -91,11 +109,19 @@ class RiverSession(BaseSession):
         # Track stream tasks and subprocesses keyed by lowercased room legacy_id
         self._stream_tasks = {}
         self._stream_procs = {}
-        # Content-hash echo suppression: messages sent via on_message() are stashed
-        # here so their echoes can be suppressed when they arrive on the stream.
-        # History replay messages are never suppressed because they were sent in
-        # past sessions and their hashes are not in this set.
-        self._sent_hashes = {}  # legacy_id → set of hash(content)
+        # ADR-022: in-memory fast-path cache for replay de-dup.
+        # legacy_id → set of message_id strings already delivered.
+        # Checked before the id_map DB query to avoid a SQLite read on
+        # every replayed message during same-process reconnects.
+        self._seen_ids = {}
+        # ADR-022: our own per-room MemberId, populated from
+        # self_member_id in riverctl room list --format json during
+        # RiverBookmarks.fill().  Used for echo suppression: when a
+        # type:"message" event has author == our MemberId and its
+        # message_id is not yet in id_map/_seen_ids, it is the echo of
+        # a message we just sent — archive it silently (archive_only=True)
+        # instead of delivering a duplicate to the XMPP client.
+        self._own_author = {}  # legacy_id → MemberId string
 
     async def login(self, psw=None):
         return "Connected to River Gateway successfully!"
@@ -177,15 +203,14 @@ class RiverMUC(LegacyMUC):
         In slidge 0.4.0+, the dispatcher calls recipient.on_message()
         instead of session.on_text(). The message is an XMPPTextMessage
         with a .body attribute containing the text.
+
+        ADR-022: echo suppression is no longer handled here.  The stream
+        handler identifies our echoes via ``_own_author`` (MemberId
+        matching) and silently archives them with ``archive_only=True``.
+        The old content-hash stashing (ADR-016) has been removed.
         """
         real_key = await get_real_owner_key(self.legacy_id)
         text = message.body
-
-        # Stash content hash BEFORE sending so the echo can be suppressed
-        # when it arrives on the stream.  This prevents a race: if we
-        # stashed after the subprocess, the echo might arrive first.
-        content_hash = hash(text)
-        self.session._sent_hashes.setdefault(self.legacy_id, set()).add(content_hash)
 
         proc = await asyncio.create_subprocess_exec(
             RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
@@ -196,8 +221,6 @@ class RiverMUC(LegacyMUC):
         stdout, stderr = await proc.communicate()
 
         if proc.returncode != 0:
-            # Send failed — the message will never echo, so discard the hash
-            self.session._sent_hashes.get(self.legacy_id, set()).discard(content_hash)
             log.error(f"Failed to send message: {stderr.decode()}")
             raise Exception(f"River failed to send: {stderr.decode().strip()}")
 

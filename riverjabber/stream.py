@@ -28,6 +28,22 @@ async def handle_stream(muc):
     via :func:`_parse_stream_event`, and delivers messages to the XMPP
     client through slidge's participant API.
 
+    ADR-022 implements two complementary de-duplication mechanisms:
+
+    1. **id_map de-dup (primary, durable):** before delivering any
+       message, check whether its ``message_id`` is already in slidge's
+       ``id_map`` table (or the in-memory ``_seen_ids`` fast-path cache).
+       If so, skip it — it was already delivered.  This survives restarts
+       and eliminates replay flooding from ``--initial-messages``.
+
+    2. **Author-lookup echo suppression (race-window fallback):** when a
+       ``type:"message"`` event has ``author == our own MemberId`` and
+       its ``message_id`` is *not* in ``id_map``/``_seen_ids``, it is the
+       echo of a message we just sent (the echo arrives before riverctl
+       could tell us the id).  Instead of delivering a duplicate, archive
+       it silently via ``archive_only=True`` — the MAM store gets the
+       message, but the XMPP client never sees the duplicate.
+
     The loop reconnects automatically when the subprocess exits (crash,
     network loss, etc.) with a 3-second delay.
 
@@ -36,6 +52,7 @@ async def handle_stream(muc):
     class hierarchy and grow independently with each ADR.
     """
     real_key = await get_real_owner_key(muc.legacy_id)
+    legacy_id = muc.legacy_id
 
     log.info("Started Freenet stream listener for room: %s", real_key)
 
@@ -46,12 +63,12 @@ async def handle_stream(muc):
             RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
             "message", "stream", real_key,
             "--subscribe", "--format", "json",
-            "--initial-messages", "100",
+            "--initial-messages", "500",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL
         )
         muc._stream_proc = proc
-        muc.session._stream_procs[muc.legacy_id] = proc
+        muc.session._stream_procs[legacy_id] = proc
 
         while True:
             line = await proc.stdout.readline()
@@ -86,20 +103,89 @@ async def handle_stream(muc):
                         event_type, message_id,
                     )
 
-                # Content-hash echo suppression: suppress only messages
-                # the gateway itself sent via on_message().  History replay
-                # messages from past sessions are never suppressed because
-                # their hashes are not in the sent set.
-                # NOTE: This mechanism is superseded by ADR-022 (id_map
-                # de-dup + author-lookup) and will be removed when ADR-022
-                # is implemented.
-                content_hash = hash(content)
-                room_hashes = muc.session._sent_hashes.get(
-                    muc.legacy_id, set()
-                )
-                if content_hash in room_hashes:
-                    room_hashes.discard(content_hash)
+                # ---------------------------------------------------
+                # ADR-022: replay de-duplication + echo suppression
+                # ---------------------------------------------------
+
+                # Skip events without a message_id (system events).
+                if message_id is None:
+                    # Handle system messages (join/leave) before
+                    # participant lookup to avoid DB crashes from
+                    # duplicate participant inserts.
+                    if content in ("joined the room", "left the room"):
+                        display_name = f"{nickname}.{author_key[:8]}"
+                        msg = f"{display_name}: {content}"
+                        muc.get_system_participant().send_text(
+                            msg, legacy_msg_id=message_id,
+                        )
                     continue
+
+                # 1a. In-memory fast-path: check _seen_ids first (O(1)).
+                room_seen = muc.session._seen_ids.get(legacy_id, set())
+                if message_id in room_seen:
+                    log.debug(
+                        "Skipping duplicate message_id=%s (in-memory cache)",
+                        message_id,
+                    )
+                    continue
+
+                # 1b. Durable fallback: query slidge's id_map table.
+                # This catches replays after a gateway restart (the
+                # in-memory cache is cold, but id_map persists in SQLite).
+                with muc.xmpp.store.session() as orm:
+                    already_delivered = muc.xmpp.store.id_map.was_sent_by_user(
+                        orm, muc.stored.id, message_id, group=True,
+                    )
+                if already_delivered:
+                    log.debug(
+                        "Skipping duplicate message_id=%s (id_map hit)",
+                        message_id,
+                    )
+                    # Add to in-memory cache so subsequent replays in
+                    # this process lifetime skip the DB query.
+                    room_seen.add(message_id)
+                    muc.session._seen_ids[legacy_id] = room_seen
+                    continue
+
+                # 2. Echo suppression: if the author is us and the
+                # message_id is not in id_map, this is the echo of a
+                # message we just sent (race window: riverctl doesn't
+                # return the id at send time, so it's not in id_map yet).
+                # Archive it silently — the MAM store gets it, but the
+                # XMPP client doesn't see a duplicate.
+                own_author = muc.session._own_author.get(legacy_id)
+                if (
+                    own_author
+                    and author_key == own_author
+                    and event_type == "message"
+                ):
+                    log.debug(
+                        "Silently archiving own echo message_id=%s "
+                        "(author=%s matches our MemberId)",
+                        message_id, author_key,
+                    )
+                    short_hash = author_key[:8]
+                    display_name = (
+                        f"{nickname}.{short_hash}" if nickname else short_hash
+                    )
+                    part = await muc.get_participant(
+                        display_name, occupant_id=author_key, store=False
+                    )
+                    if part.nickname != display_name:
+                        part.nickname = display_name
+                    part.send_text(
+                        content,
+                        legacy_msg_id=message_id,
+                        archive_only=True,
+                    )
+                    # Record so subsequent replays skip entirely.
+                    room_seen.add(message_id)
+                    muc.session._seen_ids[legacy_id] = room_seen
+                    continue
+
+                # ---------------------------------------------------
+                # Normal delivery path
+                # ---------------------------------------------------
 
                 # Handle system messages (join/leave) before participant
                 # lookup to avoid DB crashes from duplicate participant
@@ -111,6 +197,8 @@ async def handle_stream(muc):
                     muc.get_system_participant().send_text(
                         msg, legacy_msg_id=message_id,
                     )
+                    room_seen.add(message_id)
+                    muc.session._seen_ids[legacy_id] = room_seen
                     continue
 
                 short_hash = author_key[:8]
@@ -138,6 +226,10 @@ async def handle_stream(muc):
                 # archive, enabling de-dup (ADR-022), edits (ADR-023),
                 # and reactions (ADR-024).
                 part.send_text(content, legacy_msg_id=message_id)
+
+                # Record in the in-memory cache for fast-path de-dup.
+                room_seen.add(message_id)
+                muc.session._seen_ids[legacy_id] = room_seen
 
             except Exception as e:
                 log.error("Stream decode error: %s", e)
