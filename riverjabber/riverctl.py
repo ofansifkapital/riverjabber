@@ -15,9 +15,12 @@ from .settings import CONFIG_DIR, RIVERCTL_PATH
 # ---------------------------------------------------------------------------
 
 def _parse_room_list_output(output_text):
-    """Parse ``riverctl room list`` output into (owner_key, room_name) pairs.
+    """Parse ``riverctl room list`` **human-format** output into
+    ``(owner_key, room_name)`` pairs.
 
-    Extracted as a pure function so it can be tested without a subprocess."""
+    Kept for backward compatibility with existing tests.  New code should
+    use :func:`_parse_room_list_json` instead, which also extracts
+    ``self_member_id`` (ADR-022)."""
     rooms = []
     current_name = None
 
@@ -30,6 +33,28 @@ def _parse_room_list_output(output_text):
             rooms.append((real_key, current_name))
             current_name = None  # reset for next room
 
+    return rooms
+
+
+def _parse_room_list_json(output_text):
+    """Parse ``riverctl room list --format json`` output.
+
+    Returns a list of ``(owner_key, room_name, self_member_id)`` tuples.
+
+    *self_member_id* is the River `MemberId` that appears in the ``author``
+    field of messages we send (ADR-022 echo suppression).  It is ``None``
+    when the field is absent (e.g. older riverctl versions that predate
+    freenet/river#438).
+
+    Pure function — testable without a subprocess or slidge.
+    """
+    data = json.loads(output_text)
+    rooms = []
+    for room in data:
+        owner_key = room.get("owner_key", "")
+        room_name = room.get("name", "")
+        self_member_id = room.get("self_member_id")
+        rooms.append((owner_key, room_name, self_member_id))
     return rooms
 
 
@@ -89,20 +114,26 @@ def _parse_owner_key_from_invite_output(stdout_text):
 # ---------------------------------------------------------------------------
 
 async def _riverctl_room_list():
-    """Run riverctl room list and return parsed (owner_key, room_name) pairs."""
+    """Run ``riverctl room list --format json`` and return parsed tuples.
+
+    Returns ``(owner_key, room_name, self_member_id)`` triples
+    (ADR-022).  Uses JSON format so we get ``self_member_id`` alongside
+    the room name and owner key in a single call.
+    """
     proc = await asyncio.create_subprocess_exec(
-        RIVERCTL_PATH, "--config-dir", CONFIG_DIR, "room", "list",
+        RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
+        "room", "list", "--format", "json",
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
     stdout, _ = await proc.communicate()
-    return _parse_room_list_output(stdout.decode())
+    return _parse_room_list_json(stdout.decode())
 
 
 async def get_real_owner_key(lowercase_key):
     """Recover the case-sensitive Freenet key from the lowercased XMPP address."""
     rooms = await _riverctl_room_list()
-    for real_key, _name in rooms:
+    for real_key, _name, _member_id in rooms:
         if real_key.lower() == lowercase_key.lower():
             return real_key
     return lowercase_key
@@ -111,7 +142,7 @@ async def get_real_owner_key(lowercase_key):
 async def get_room_name(owner_key):
     """Return the human-readable River room name for an owner key, or None."""
     rooms = await _riverctl_room_list()
-    for real_key, name in rooms:
+    for real_key, name, _member_id in rooms:
         if real_key == owner_key:
             return name
     return None
