@@ -1,7 +1,8 @@
 # ADR-016: Content-hash echo suppression (replaces nickname-based suppression)
 
 ## Status
-Accepted
+
+Superseded by [ADR-022](022-replay-dedup-and-echo-suppression-via-id-map-and-author-lookup.md)
 
 ## Context
 The previous nickname/member_id-based echo suppression had two problems:

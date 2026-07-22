@@ -120,58 +120,47 @@ sent messages are in MAM for future catch-up — while the client never
 sees the duplicate. This is better hygiene than dropping the echo
 entirely, and costs only one extra kwarg (`archive_only=True`).
 
-**BLOCKED: How we learn our own author key.** The original design
-proposed learning our `MemberId` from the first echo that arrives after
-we send a message. This is **fundamentally broken**: when we first join
-a room and don't know our own `MemberId`, we cannot distinguish "this
-incoming message is my echo" from "this incoming message is someone
-else's" — that distinction *is* what we need the `MemberId` for. The
-logic is circular. If another user's message arrives before our echo,
-we would wrongly record their `MemberId` as ours, silently archiving
-their messages and delivering our own echoes as duplicates.
+**How we learn our own author key.** The original design proposed
+learning our `MemberId` from the first echo that arrives after we send
+a message. This is **fundamentally broken**: when we first join a room
+and don't know our own `MemberId`, we cannot distinguish "this incoming
+message is my echo" from "this incoming message is someone else's" —
+that distinction *is* what we need the `MemberId` for. The logic is
+circular. If another user's message arrives before our echo, we would
+wrongly record their `MemberId` as ours, silently archiving their
+messages and delivering our own echoes as duplicates.
 
 Riverctl knows our `MemberId` (it stores our signing key in
 `rooms.json`, and `MemberId = BLAKE3(verifying_key_bytes)` — see
-`common/src/room_state/member.rs:714-723`), but does not expose it
-through any subcommand. `riverctl room list` outputs only `name`,
-`owner_key`, and `contract_key`. `riverctl member list` outputs all
-members' `member_id` and `nickname` but does not flag which one is
-"you."
+`common/src/room_state/member.rs:714-723`), but did not expose it
+through any subcommand.
 
-We have requested an upstream riverctl improvement to expose our own
-`MemberId` directly — specifically, a `self_member_id` field in
-`riverctl room list --format json` output. This piggybacks on a call
-riverjabber already makes (`RiverBookmarks.fill()` calls `riverctl
-room list` on startup), so we get our `MemberId` for every room as a
-side effect of an existing call, with zero extra subprocesses.
+**Upstream fix shipped (riverctl 0.2.0, freenet/river#438/#439).** Ian
+Clarke implemented two equivalent ways to get our own `MemberId` in a
+single commit (`6c65bf2f`):
 
-Ian Clarke (Freenet lead developer) has confirmed he will implement
-this in `riverctl room list --format json` and cut a new riverctl
-release (confirmed on the Freenet River development room on
-2026-07-21). Once the new release ships, we upgrade riverctl and
-verify `self_member_id` appears in the JSON output before updating
-this ADR and implementing the echo-suppression fallback.
+1. **`self_member_id` field in `riverctl room list --format json`** —
+   each room object in the JSON array now includes `self_member_id`
+   alongside `name`, `owner_key`, and `contract_key`. This is the shape
+   we use: `RiverBookmarks.fill()` already calls `riverctl room list`
+   on startup, so we get our `MemberId` for every room as a side effect
+   of an existing call, with zero extra subprocesses.
 
-**Until the upstream change ships:** the author-lookup fallback is
-**not functional on cold start**. We cannot identify our own echoes
-without our `MemberId`, and we cannot learn it reliably from the
-stream. The consequences are:
+2. **`riverctl identity whoami [room]`** — a standalone subcommand that
+   reports the same `MemberId`. Useful for debugging; not needed by
+   riverjabber since shape 1 piggybacks on an existing call.
 
-- The `id_map` de-dup (primary mechanism, section 1 above) works
-  correctly regardless — it does not need our `MemberId`.
-- On cold start, before we've learned our `MemberId`, our own
-  freshly-sent messages echo back and appear as duplicates in the XMPP
-  client. This is annoying but non-fatal: it self-corrects once the
-  upstream fix ships and we can read our `MemberId` on startup.
-- Replays of our own *old* messages on cold start are handled correctly
-  by `id_map` (they're already there from prior deliveries), so the
-  cold-start duplication is limited to *new* sends, not replays.
+The reported `member_id` is derived exactly as every send path in
+`api.rs` derives `author` (`MemberId::from(&signing_key.verifying_key())`),
+which is the property that makes it usable for self-filtering — a
+source-scrape test in the river repo pins that the two stay in step.
 
-**Implementation note:** once the upstream fix is available, the
-implementation is straightforward — read our `MemberId` during
-`RiverBookmarks.fill()` (which already calls `riverctl room list`) and
-store it as `self._own_author[legacy_id]` before any stream starts. No
-crypto dependencies, no heuristics.
+**Implementation:** read `self_member_id` during `RiverBookmarks.fill()`
+(which already calls `riverctl room list`) and store it as
+`self._own_author[legacy_id]` before any stream starts. No crypto
+dependencies, no heuristics. The `_riverctl_room_list()` wrapper now
+calls `riverctl room list --format json` (instead of human format) and
+returns `(owner_key, room_name, self_member_id)` triples.
 
 ### 3. Bump `--initial-messages` from 100 to 500
 
@@ -194,15 +183,11 @@ flooding. Per-room configurability is deferred to a separate future ADR.
   MAM archive. This works regardless of whether we know our own
   `MemberId` — `id_map` de-dup does not require it.
 
-- **Echo suppression is blocked on upstream riverctl release.** The
-  author-lookup + `archive_only` design is correct, but we cannot
-  identify our own echoes without our own `MemberId`, and riverctl does
-  not currently expose it. Ian Clarke has confirmed a `self_member_id`
-  field will be added to `riverctl room list --format json` in an
-  upcoming release (2026-07-21). Until we upgrade and verify,
-  freshly-sent messages on cold start will appear as duplicates in the
-  XMPP client. Non-fatal; self-corrects once we can read our `MemberId`
-  on startup.
+- **Echo suppression is fully functional.** The `self_member_id` field
+  in `riverctl room list --format json` (shipped in riverctl 0.2.0,
+  freenet/river#438) lets us identify our own echoes on startup via
+  `RiverBookmarks.fill()`, with zero extra subprocess calls. Echoes are
+  silently archived via `archive_only=True`, not dropped.
 
 - **Echoes are silently archived, not dropped.** The River echo of a
   message we just sent is archived in slidge's MAM store via
@@ -219,11 +204,11 @@ flooding. Per-room configurability is deferred to a separate future ADR.
   which check `id_map` (where the original message's id is already
   recorded), our own edits and reactions surface correctly.
 
-- **Cold-start edge case.** On a completely fresh session (no prior
-  sends, `_own_author` not yet known), the XMPP user's freshly-sent
-  messages will echo as duplicates until the upstream riverctl fix
-  ships and we can read our `MemberId` on startup. This is the
-  known limitation described in the "BLOCKED" section above.
+- **Graceful degradation on older riverctl.** If `self_member_id` is
+  absent from the JSON output (riverctl < 0.2.0), `_own_author` is
+  simply not populated and the echo-suppression fallback won't fire.
+  The `id_map` de-dup (primary mechanism) still works correctly. This
+  is a safe degradation — no crashes, no false positives.
 
 - **Future improvement: upstream riverctl patch for `message_id` at
   send time.** Separately from the `MemberId` request above, if
@@ -258,8 +243,12 @@ flooding. Per-room configurability is deferred to a separate future ADR.
 - Supersedes [ADR-016](016-content-hash-echo-suppression-replaces-nickname-based-suppression.md)
 - Depends on [ADR-021](021-message-identity-via-river-message-id.md)
   (populates `id_map`)
+- Upstream fix: `riverctl identity whoami` + `self_member_id` in
+  `room list --format json` — freenet/river#438/#439, commit
+  `6c65bf2f`, shipped in riverctl 0.2.0
 - slidge `id_map` store — `slidge.sqlite`, populated when `legacy_msg_id`
-  is passed to `send_text()`
+  is passed to `send_text()`.  De-dup query:
+  `xmpp.store.id_map.was_sent_by_user(orm, room_pk, legacy_msg_id, group=True)`
 - slidge `send_text(..., archive_only=True)` —
   `slidge/core/mixins/message_text.py:84-85` ("Do not send this message
   to user, but store it in the archive")
