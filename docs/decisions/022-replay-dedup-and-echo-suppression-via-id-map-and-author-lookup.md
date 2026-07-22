@@ -64,13 +64,23 @@ primary, durable mechanism.
 
 Two complementary mechanisms, both identity-based (no content hashing):
 
-### 1. Primary: `id_map` de-duplication (durable, survives restart)
+### 1. Primary: MAM archive de-duplication (durable, survives restart)
 
-After ADR-021 populates `id_map` by passing `legacy_msg_id=message_id` to
-`send_text()`, every delivered River message has a row in slidge's
-`id_map` table. On each incoming stream event, before delivering, query
-`id_map` for this `(room, message_id)` pair. If a row exists, the message
-was already delivered — skip it.
+Every delivered River message is archived in slidge's MAM store with
+its `legacy_id` set to the River `message_id` (via `send_text(
+legacy_msg_id=message_id)` → `archive.add()`). On each incoming stream
+event, before delivering, query the MAM archive for an existing entry
+with this `(room, message_id)` pair. If a row exists, the message was
+already delivered — skip it.
+
+**Why MAM archive, not `id_map`:** slidge's `id_map` (`group_msg`
+table) is only populated for messages the XMPP *user* sends (via the
+dispatcher's `echo()` path in `core/dispatcher/message/message.py`).
+Incoming messages from the legacy side are archived in the MAM table
+(`mam`) but never enter `id_map`. `was_sent_by_user()` always returns
+`False` for incoming messages, making it useless for replay de-dup.
+The MAM archive is the correct table — `mam.get_by_legacy_id()` finds
+messages the gateway has already delivered and archived.
 
 This survives restarts, reboots, and subprocess reconnects. It is the
 durable de-duplication layer.
@@ -242,13 +252,17 @@ flooding. Per-room configurability is deferred to a separate future ADR.
 
 - Supersedes [ADR-016](016-content-hash-echo-suppression-replaces-nickname-based-suppression.md)
 - Depends on [ADR-021](021-message-identity-via-river-message-id.md)
-  (populates `id_map`)
+  (threads `legacy_msg_id` through to `send_text()`, populating MAM
+  archive with River `message_id`)
 - Upstream fix: `riverctl identity whoami` + `self_member_id` in
   `room list --format json` — freenet/river#438/#439, commit
   `6c65bf2f`, shipped in riverctl 0.2.0
-- slidge `id_map` store — `slidge.sqlite`, populated when `legacy_msg_id`
-  is passed to `send_text()`.  De-dup query:
-  `xmpp.store.id_map.was_sent_by_user(orm, room_pk, legacy_msg_id, group=True)`
+- slidge MAM archive — `mam` table in `slidge.sqlite`, populated when
+  `legacy_msg_id` is passed to `send_text()`.  De-dup query:
+  `xmpp.store.mam.get_by_legacy_id(orm, room_pk, legacy_msg_id)`
+- slidge `id_map` (`group_msg` table) — only populated for user-sent
+  messages (dispatcher `echo()` path), **not** for incoming legacy-side
+  messages.  Not usable for replay de-dup.
 - slidge `send_text(..., archive_only=True)` —
   `slidge/core/mixins/message_text.py:84-85` ("Do not send this message
   to user, but store it in the archive")
