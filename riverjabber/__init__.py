@@ -4,7 +4,7 @@ This module is the slidge entry point (``--legacy-module riverjabber``).
 It wires the gateway class hierarchy and delegates supporting code to
 sibling modules:
 
-- :mod:`riverjabber.config`     — shared constants
+- :mod:`riverjabber.settings`   — shared constants
 - :mod:`riverjabber.riverctl`   — riverctl subprocess wrappers + parsing
 - :mod:`riverjabber.stream`     — incoming stream event loop (ADR-022–024)
 - :mod:`riverjabber.commands`   — XMPP chat commands (join, rooms)
@@ -21,7 +21,7 @@ from slidge.group import LegacyMUC, LegacyParticipant
 from slidge.group.bookmarks import LegacyBookmarks
 from slixmpp.exceptions import XMPPError
 
-from .config import CONFIG_DIR, RIVERCTL_PATH
+from .settings import CONFIG_DIR, RIVERCTL_PATH
 from .riverctl import (
     _riverctl_room_list,
     get_real_owner_key,

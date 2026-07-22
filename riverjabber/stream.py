@@ -14,7 +14,7 @@ import asyncio
 import json
 import logging
 
-from .config import CONFIG_DIR, RIVERCTL_PATH
+from .settings import CONFIG_DIR, RIVERCTL_PATH
 from .riverctl import get_real_owner_key, _parse_stream_event
 
 log = logging.getLogger(__name__)

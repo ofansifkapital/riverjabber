@@ -8,7 +8,7 @@ import asyncio
 
 from slidge.command import Command, CommandAccess
 
-from .config import CONFIG_DIR, RIVERCTL_PATH
+from .settings import CONFIG_DIR, RIVERCTL_PATH
 from .riverctl import (
     _parse_owner_key_from_invite_output,
     _riverctl_room_list,

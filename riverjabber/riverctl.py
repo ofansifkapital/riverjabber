@@ -7,7 +7,7 @@ spawning subprocesses or importing slidge.
 import asyncio
 import json
 
-from .config import CONFIG_DIR, RIVERCTL_PATH
+from .settings import CONFIG_DIR, RIVERCTL_PATH
 
 
 # ---------------------------------------------------------------------------
