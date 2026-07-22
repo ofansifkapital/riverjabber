@@ -283,10 +283,14 @@ class RiverMUC(LegacyMUC):
                 "Bridging outgoing edit: riverctl message edit %s %s",
                 real_key, replace_id,
             )
+            # Use -- so clap treats negative message_ids (e.g.
+            # -8205672813333549473) as positional values, not flags.
+            # --format json must come before -- or clap treats it as
+            # a positional too.
             proc = await asyncio.create_subprocess_exec(
                 RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
-                "message", "edit", real_key, replace_id, text,
                 "--format", "json",
+                "message", "edit", "--", real_key, replace_id, text,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE
             )
