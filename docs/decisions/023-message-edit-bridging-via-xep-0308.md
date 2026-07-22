@@ -94,25 +94,63 @@ pre-existing history.
 
 ### 2. Outgoing edits (XMPP → River)
 
-In `RiverMUC.on_message()` (in `__init__.py`), check `message.replace` (a string containing the
-original message's XMPP stanza-id, or `None` for a non-edit message). If
-set, translate it to a River `message_id` and call `riverctl message
-edit`:
+In `RiverMUC.on_message()` (in `__init__.py`), check `message.replace` (a string containing the original message's legacy id, or `None` for a non-edit message). If set, call `riverctl message edit`:
 
-- slidge's dispatcher translates the XMPP `replace` id to a
-  `legacy_msg_id` before calling `on_message()` — we receive
-  `message.replace` as the **legacy** id (the River `message_id`), not
-  the XMPP stanza-id, because slidge's `_xmpp_msg_id_to_legacy()` is
-  called in `__get_replace()` (`slidge/core/dispatcher/message/
-  message.py:174-183`).
-- So `message.replace` is already the River `message_id`. We call:
+- slidge's dispatcher calls `__get_replace()` which calls
+  `_xmpp_msg_id_to_legacy()` to translate the XMPP `replace` id to the
+  legacy `message_id` via `id_map.GroupMessagesOrigin`. The translated
+  value is passed as `message.replace` to `on_message()`.
+- **Critical caveat:** this translation only works if `id_map` has been
+  populated. See §2a below for why the naive approach fails and how we
+  work around it.
+- If `message.replace` is `None`, this is a normal new message — the
+  existing `riverctl message send` path is unchanged.
+- **Negative message_ids:** River uses signed i64 IDs, so roughly half
+  are negative (e.g. `-8205672813333549473`). clap (riverctl's CLI
+  parser) interprets a leading `-` as a flag prefix. We insert `--`
+  before the positional args so clap treats them as values. The
+  `--format json` global arg must come before `--` (everything after
+  `--` is positional).
 
-  ```
-  riverctl message edit <room> <message.replace> <message.body>
-  ```
+### 2a. Populating id_map for user-sent messages
 
-If `message.replace` is `None`, this is a normal new message — the
-existing `riverctl message send` path is unchanged.
+**The problem:** slidge's dispatcher populates `id_map` (via
+`set_origin()` and `set_msg()`) only when `on_message()` returns a
+non-None `legacy_msg_id`. But `riverctl message send` does not output
+the message_id — it prints `{"status":"success","message":"sent"}`.
+So `on_message()` returns `None`, and the dispatcher skips `id_map`
+population entirely. When the user later edits the message, the
+dispatcher's `_xmpp_msg_id_to_legacy()` queries the empty
+`GroupMessagesOrigin` table, finds nothing, and falls back to
+returning the raw XMPP stanza id (e.g. `emacs-msg-1784753748.752764`).
+The gateway then calls `riverctl message edit <room> emacs-msg-...`,
+which riverctl rejects as an invalid message_id.
+
+**The fix:** The River message_id arrives asynchronously via the
+stream echo (the same mechanism ADR-022's echo suppression handles).
+We populate `id_map` at that point, using the XMPP stanza id stashed
+by `echo()`:
+
+1. **`RiverMUC.echo()` override** (`__init__.py`): The dispatcher
+   calls `echo(msg, legacy_msg_id)` after `on_message()` returns.
+   `msg.get_id()` is the XMPP stanza id (e.g.
+   `emacs-msg-1784753748.752764`). We stash it in a per-room
+   `deque` (`session._pending_xmpp_ids`), then call `super().echo()`.
+
+2. **Echo suppression path** (`stream.py`): When the echo event
+   arrives via the stream with the real River `message_id`, we pop
+   the stashed XMPP id from the queue and call
+   `id_map.set_origin(orm, room_id, river_msg_id, xmpp_id)` to
+   populate the mapping. Now `_xmpp_msg_id_to_legacy()` can translate
+   the XMPP replace id to the River message_id for outgoing edits.
+
+The `deque` has `maxlen=50` to bound memory. It assumes echoes arrive
+in order (FIFO), which is reasonable for a single room. If the echo
+event arrives before `echo()` stashes the id (impossible — `echo()` is
+called synchronously by the dispatcher before the stream can deliver
+the echo), or if the queue is empty (e.g. the message was sent before
+the gateway started), `id_map` is not populated and the edit will fail
+with a warning log. This is an acceptable degradation for edge cases.
 
 ### 3. Edits to our own messages (the echo case)
 
@@ -122,7 +160,8 @@ applies to `type:"message"` events, so the edit event is **not**
 suppressed — it flows into the `type == "edit"` branch and
 `part.correct()` is called. This confirms the edit to the XMPP client
 (the client sees its own correction echoed back as a correction stanza,
-which is correct XEP-0308 behavior).
+which is correct XEP-0308 behavior). This was verified in dispVM
+testing on 2026-07-23.
 
 ## Consequences
 
@@ -145,10 +184,14 @@ which is correct XEP-0308 behavior).
   `message.replace` it receives. A client that supports correcting older
   messages would work without gateway changes.
 
-- **Depends on ADR-021** (`id_map` population) and **ADR-022** (de-dup,
-  so that the original message is in `id_map` and `part.correct()` can
-  find its stanza-id). Implementing ADR-023 before ADR-021/022 would
-  result in edits that fail to render in-place because `id_map` is empty.
+- **Depends on ADR-021** (`id_map` population for incoming messages
+  via `legacy_msg_id` in `send_text()`) and **ADR-022** (de-dup +
+  echo suppression, so that the original message is in MAM and the
+  echo suppression path can populate `id_map` for user-sent messages).
+  The outgoing edit path additionally depends on the `echo()` override
+  + echo suppression `id_map.set_origin()` mechanism described in
+  §2a, because `riverctl message send` does not return the message_id
+  synchronously.
 
 - **Pre-existing history edits are degraded.** Messages delivered before
   ADR-021 was deployed have no `id_map` entry. Edits to those messages
@@ -169,6 +212,13 @@ which is correct XEP-0308 behavior).
   `slidge/core/mixins/message_text.py:120`
 - slidge `__get_replace()` (translates XMPP replace id to legacy id) —
   `slidge/core/dispatcher/message/message.py:174-183`
+- slidge `_xmpp_msg_id_to_legacy()` (queries `id_map`, falls back to
+  raw XMPP id) — `slidge/core/dispatcher/util.py:82-95`
+- slidge `IdMapStore.set_origin()` — `slidge/db/store.py:160-169`
+- slidge `RiverMUC.echo()` (overridden to stash XMPP stanza id) —
+  `slidge/group/room.py:656-676`
+- slidge dispatcher `id_map` population (skipped when `on_message()`
+  returns `None`) — `slidge/core/dispatcher/message/message.py:120-148`
 - `XMPPTextMessage.replace` field — `slidge/util/types.py:324`
 - riverctl `message edit` subcommand —
   `~/.local/gits/river/cli/src/commands/message.rs:428-444`
