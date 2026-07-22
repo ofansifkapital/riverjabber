@@ -15,7 +15,7 @@ import json
 import logging
 
 from .settings import CONFIG_DIR, RIVERCTL_PATH
-from .riverctl import get_real_owner_key, _parse_stream_event
+from .riverctl import get_real_owner_key, get_own_member_id, _parse_stream_event
 
 log = logging.getLogger(__name__)
 
@@ -53,6 +53,26 @@ async def handle_stream(muc):
     """
     real_key = await get_real_owner_key(muc.legacy_id)
     legacy_id = muc.legacy_id
+
+    # ADR-022: refresh our own MemberId for this room.  This is critical
+    # for the leave/rejoin case: when the user leaves and rejoins with a
+    # new invite code, River assigns a new signing key → new MemberId.
+    # RiverBookmarks.fill() only runs once at startup, so _own_author
+    # would be stale.  Refreshing here ensures the echo-suppression
+    # fallback always has the current MemberId.
+    own_member_id = await get_own_member_id(real_key)
+    if own_member_id:
+        muc.session._own_author[legacy_id] = own_member_id
+        log.info(
+            "Refreshed own MemberId for room %s: %s",
+            real_key, own_member_id,
+        )
+    else:
+        log.warning(
+            "Could not determine own MemberId for room %s — "
+            "echo suppression will not fire until riverctl reports "
+            "self_member_id", real_key,
+        )
 
     log.info("Started Freenet stream listener for room: %s", real_key)
 
@@ -123,7 +143,7 @@ async def handle_stream(muc):
                 # 1a. In-memory fast-path: check _seen_ids first (O(1)).
                 room_seen = muc.session._seen_ids.get(legacy_id, set())
                 if message_id in room_seen:
-                    log.debug(
+                    log.info(
                         "Skipping duplicate message_id=%s (in-memory cache)",
                         message_id,
                     )
@@ -137,7 +157,7 @@ async def handle_stream(muc):
                         orm, muc.stored.id, message_id, group=True,
                     )
                 if already_delivered:
-                    log.debug(
+                    log.info(
                         "Skipping duplicate message_id=%s (id_map hit)",
                         message_id,
                     )
@@ -159,7 +179,7 @@ async def handle_stream(muc):
                     and author_key == own_author
                     and event_type == "message"
                 ):
-                    log.debug(
+                    log.info(
                         "Silently archiving own echo message_id=%s "
                         "(author=%s matches our MemberId)",
                         message_id, author_key,

@@ -146,3 +146,20 @@ async def get_room_name(owner_key):
         if real_key == owner_key:
             return name
     return None
+
+
+async def get_own_member_id(owner_key):
+    """Return our own ``MemberId`` for a specific room, or None.
+
+    Looks up the ``self_member_id`` field from ``riverctl room list
+    --format json`` for the room matching *owner_key*.  Used by
+    :func:`handle_stream` to refresh ``_own_author`` on each stream
+    (re)start — this catches the case where the user leaves and
+    rejoins a room with a new invite code, which gives them a new
+    signing key and thus a new ``MemberId`` (ADR-022).
+    """
+    rooms = await _riverctl_room_list()
+    for real_key, _name, member_id in rooms:
+        if real_key == owner_key:
+            return member_id
+    return None

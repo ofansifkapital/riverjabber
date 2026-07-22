@@ -13,6 +13,7 @@ from .riverctl import (
     _parse_owner_key_from_invite_output,
     _riverctl_room_list,
     get_room_name,
+    get_own_member_id,
 )
 
 
@@ -66,6 +67,14 @@ class CmdJoin(Command):
         room_name = await get_room_name(owner_key)
         if room_name:
             muc.name = f"{room_name}.{owner_key[:8]} (FNRiver)"
+
+        # ADR-022: refresh our own MemberId for this room.  Joining with
+        # a new invite code gives us a new signing key → new MemberId.
+        # handle_stream() also refreshes this, but updating it here means
+        # it's correct even before the user opens the room.
+        own_member_id = await get_own_member_id(owner_key)
+        if own_member_id:
+            session._own_author[owner_key.lower()] = own_member_id
 
         return (
             f"✅ Joined room successfully!\n"
