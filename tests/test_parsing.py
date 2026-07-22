@@ -240,7 +240,7 @@ def test_parse_stream_event_reply_to():
 
 
 def test_parse_stream_event_edit_type():
-    """type:"edit" events are parsed and returned (ADR-023 will handle them)."""
+    """type:"edit" events are parsed and returned (ADR-023 handles them)."""
     data = {
         "type": "edit",
         "message_id": "777",

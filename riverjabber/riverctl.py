@@ -79,11 +79,13 @@ def _parse_stream_event(data):
     already been passed through :func:`_apply_reply_to`.
 
     Extracted as a pure function so it can be tested without slidge or
-    River subprocess infrastructure.  Per ADR-021, only ``type:"message"``
-    is actively handled; ``"edit"`` and ``"delete"`` are returned so the
-    caller can log them and pass through as plain messages for forward
-    compatibility (riverctl README: "Bridges should key off ``type`` and
-    tolerate unknown future types").
+    River subprocess infrastructure.  Per ADR-021/023, ``type:"message"``
+    is handled by the normal delivery path, ``type:"edit"`` is bridged as
+    a XEP-0308 correction via ``part.correct()``, and ``type:"delete"`` is
+    logged and skipped (future work).  Unknown future types are returned
+    so the caller can log them and pass through as plain messages for
+    forward compatibility (riverctl README: "Bridges should key off
+    ``type`` and tolerate unknown future types").
     """
     event_type = data.get("type", "message")
     raw_msg_id = data.get("message_id")
