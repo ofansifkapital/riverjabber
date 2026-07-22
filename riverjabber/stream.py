@@ -63,7 +63,7 @@ async def handle_stream(muc):
     own_member_id = await get_own_member_id(real_key)
     if own_member_id:
         muc.session._own_author[legacy_id] = own_member_id
-        log.info(
+        log.debug(
             "Refreshed own MemberId for room %s: %s",
             real_key, own_member_id,
         )
@@ -143,7 +143,7 @@ async def handle_stream(muc):
                 # 1a. In-memory fast-path: check _seen_ids first (O(1)).
                 room_seen = muc.session._seen_ids.get(legacy_id, set())
                 if message_id in room_seen:
-                    log.info(
+                    log.debug(
                         "Skipping duplicate message_id=%s (in-memory cache)",
                         message_id,
                     )
@@ -157,7 +157,7 @@ async def handle_stream(muc):
                         orm, muc.stored.id, message_id, group=True,
                     )
                 if already_delivered:
-                    log.info(
+                    log.debug(
                         "Skipping duplicate message_id=%s (id_map hit)",
                         message_id,
                     )
@@ -179,7 +179,7 @@ async def handle_stream(muc):
                     and author_key == own_author
                     and event_type == "message"
                 ):
-                    log.info(
+                    log.debug(
                         "Silently archiving own echo message_id=%s "
                         "(author=%s matches our MemberId)",
                         message_id, author_key,
