@@ -1,0 +1,117 @@
+"""riverctl subprocess wrappers and output-parsing functions.
+
+All pure parsing functions live here so they can be tested without
+spawning subprocesses or importing slidge.
+"""
+
+import asyncio
+import json
+
+from .config import CONFIG_DIR, RIVERCTL_PATH
+
+
+# ---------------------------------------------------------------------------
+# Pure parsing functions (testable without subprocess or slidge)
+# ---------------------------------------------------------------------------
+
+def _parse_room_list_output(output_text):
+    """Parse ``riverctl room list`` output into (owner_key, room_name) pairs.
+
+    Extracted as a pure function so it can be tested without a subprocess."""
+    rooms = []
+    current_name = None
+
+    for line in output_text.split('\n'):
+        line = line.strip()
+        if line.startswith("Room:"):
+            current_name = line.split(":", 1)[1].strip()
+        elif "owner key:" in line.lower() and current_name:
+            real_key = line.split(":", 1)[1].strip()
+            rooms.append((real_key, current_name))
+            current_name = None  # reset for next room
+
+    return rooms
+
+
+def _apply_reply_to(content, reply_to):
+    """Prepend ``> `` quoted preview when a message is a reply (D14).
+
+    Pure function, testable without River or XMPP infrastructure."""
+    if reply_to:
+        preview = reply_to.get('preview', '')
+        if preview:
+            return f"> {preview}\n\n{content}"
+    return content
+
+
+def _parse_stream_event(data):
+    """Parse a single riverctl JSONL event dict into a structured tuple.
+
+    Returns ``(event_type, message_id, content, author_key, nickname)``
+    where *event_type* is the JSONL ``type`` field (``"message"``,
+    ``"edit"``, ``"delete"``, or a future/unknown type), *message_id* is
+    ``str(data["message_id"])`` or ``None`` when absent, and *content* has
+    already been passed through :func:`_apply_reply_to`.
+
+    Extracted as a pure function so it can be tested without slidge or
+    River subprocess infrastructure.  Per ADR-021, only ``type:"message"``
+    is actively handled; ``"edit"`` and ``"delete"`` are returned so the
+    caller can log them and pass through as plain messages for forward
+    compatibility (riverctl README: "Bridges should key off ``type`` and
+    tolerate unknown future types").
+    """
+    event_type = data.get("type", "message")
+    raw_msg_id = data.get("message_id")
+    message_id = str(raw_msg_id) if raw_msg_id is not None else None
+    author_key = data.get("author", "Unknown")
+    nickname = data.get("nickname", "")
+    content = data.get("content", "")
+    content = _apply_reply_to(content, data.get("reply_to"))
+    return (event_type, message_id, content, author_key, nickname)
+
+
+def _parse_owner_key_from_invite_output(stdout_text):
+    """Parse owner key from ``riverctl invite accept`` output.
+
+    The output format varies by riverctl version:
+      "Owner key: <base58key>"  or  "Room owner key: <base58key>"
+
+    Returns the owner key string or None."""
+    for line in stdout_text.split('\n'):
+        line = line.strip()
+        if "owner key:" in line.lower():
+            return line.split(":", 1)[1].strip()
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Async subprocess wrappers
+# ---------------------------------------------------------------------------
+
+async def _riverctl_room_list():
+    """Run riverctl room list and return parsed (owner_key, room_name) pairs."""
+    proc = await asyncio.create_subprocess_exec(
+        RIVERCTL_PATH, "--config-dir", CONFIG_DIR, "room", "list",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, _ = await proc.communicate()
+    return _parse_room_list_output(stdout.decode())
+
+
+async def get_real_owner_key(lowercase_key):
+    """Recover the case-sensitive Freenet key from the lowercased XMPP address."""
+    rooms = await _riverctl_room_list()
+    for real_key, _name in rooms:
+        if real_key.lower() == lowercase_key.lower():
+            return real_key
+    return lowercase_key
+
+
+async def get_room_name(owner_key):
+    """Return the human-readable River room name for an owner key, or None."""
+    rooms = await _riverctl_room_list()
+    for real_key, name in rooms:
+        if real_key == owner_key:
+            return name
+    return None
