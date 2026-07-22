@@ -149,16 +149,24 @@ async def handle_stream(muc):
                     )
                     continue
 
-                # 1b. Durable fallback: query slidge's id_map table.
-                # This catches replays after a gateway restart (the
-                # in-memory cache is cold, but id_map persists in SQLite).
+                # 1b. Durable fallback: query slidge's MAM archive for
+                # an existing entry with this legacy_id.  This catches
+                # replays after a gateway restart (the in-memory cache
+                # is cold, but MAM persists in SQLite).
+                #
+                # We check the MAM archive (not id_map) because slidge
+                # only populates id_map (group_msg table) for messages
+                # the *user* sends (via the dispatcher's echo path).
+                # Incoming messages from the legacy side are archived in
+                # MAM but never enter id_map.  was_sent_by_user() would
+                # always return False for incoming messages.
                 with muc.xmpp.store.session() as orm:
-                    already_delivered = muc.xmpp.store.id_map.was_sent_by_user(
-                        orm, muc.stored.id, message_id, group=True,
+                    existing = muc.xmpp.store.mam.get_by_legacy_id(
+                        orm, muc.stored.id, message_id,
                     )
-                if already_delivered:
+                if existing is not None:
                     log.info(
-                        "Skipping duplicate message_id=%s (id_map hit)",
+                        "Skipping duplicate message_id=%s (MAM archive hit)",
                         message_id,
                     )
                     # Add to in-memory cache so subsequent replays in
