@@ -72,7 +72,7 @@ are noted as future work.
 
 ### 1. Incoming edits (River → XMPP)
 
-In `stream_from_river()`, branch on `data["type"]`:
+In `stream.handle_stream()` (in `stream.py`), branch on `data["type"]`:
 
 - `type == "message"` → existing path: `part.send_text(content,
   legacy_msg_id=message_id, ...)` (after ADR-021/022 de-dup checks).
@@ -94,7 +94,7 @@ pre-existing history.
 
 ### 2. Outgoing edits (XMPP → River)
 
-In `on_message()`, check `message.replace` (a string containing the
+In `RiverMUC.on_message()` (in `__init__.py`), check `message.replace` (a string containing the
 original message's XMPP stanza-id, or `None` for a non-edit message). If
 set, translate it to a River `message_id` and call `riverctl message
 edit`:
@@ -141,7 +141,7 @@ which is correct XEP-0308 behavior).
   lets you correct your most recently sent message (it walks backward to
   find the last `:local` message). This is a client UI limitation, not a
   protocol or gateway limitation — `riverctl message edit` accepts any
-  `message_id`, and riverjabber's `on_message()` will forward any
+  `message_id`, and riverjabber's `RiverMUC.on_message()` will forward any
   `message.replace` it receives. A client that supports correcting older
   messages would work without gateway changes.
 

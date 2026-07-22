@@ -67,7 +67,8 @@ require per-author puppeting (which ADR-011 explicitly chose against).
 ### 1. Incoming reactions (River → XMPP)
 
 On every `type:"message"` event that passes the de-dup checks
-(ADR-022), after delivering the message text via `send_text()`, check
+(ADR-022), after delivering the message text via `send_text()` in
+`stream.handle_stream()`, check
 the `reactions` field. If non-empty, call:
 
 ```python
@@ -116,7 +117,7 @@ if reactions:
 
 ### 2. Outgoing reactions (XMPP → River)
 
-Override `on_react()` on `RiverMUC`:
+Override `on_react()` on `RiverMUC` (in `__init__.py`):
 
 ```python
 async def on_react(self, legacy_msg_id, emojis, thread=None):

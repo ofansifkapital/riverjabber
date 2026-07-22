@@ -14,10 +14,10 @@ When riverjabber (re)starts the `riverctl message stream` subprocess for a
 room, it passes `--initial-messages 100`, which replays the last 100
 messages as fresh `type:"message"` events. The same happens on subprocess
 crash and automatic reconnect (the `while True` loop in
-`stream_from_river()`). Today, every replayed message is delivered to the
-XMPP MUC again, flooding the chat with duplicates.
+`stream.handle_stream()`). Today, every replayed message is delivered to
+the XMPP MUC again, flooding the chat with duplicates.
 
-Separately, when the XMPP user sends a message via `on_message()`, the
+Separately, when the XMPP user sends a message via `RiverMUC.on_message()`, the
 message is sent to River via `riverctl message send`, and River echoes it
 back on the stream. Without suppression, the user sees their own message
 twice — once from their XMPP client's local echo, once from the River
@@ -56,7 +56,7 @@ on our own messages:
   confirmation.
 
 So author-lookup handles the echo race window (ADR-021, "In
-`on_message()`" — riverctl doesn't return the id at send time) but
+`RiverMUC.on_message()`" — riverctl doesn't return the id at send time) but
 cannot be the sole mechanism. `message_id`-based `id_map` lookup is the
 primary, durable mechanism.
 
@@ -85,7 +85,7 @@ process lifetime.
 
 ### 2. Race-window fallback: author-lookup + silent archiving (in-memory, session-scoped)
 
-There is a brief race window between `on_message()` calling
+There is a brief race window between `RiverMUC.on_message()` calling
 `riverctl message send` and the echo arriving on the stream. During this
 window, the message has a River-assigned `message_id` (River assigns it,
 not us), but we don't know it yet (riverctl doesn't return it — see
@@ -184,9 +184,10 @@ flooding. Per-room configurability is deferred to a separate future ADR.
 
 - **`_sent_hashes` is removed.** The content-hash set
   (`self.session._sent_hashes`) and all hash-based suppression logic in
-  `stream_from_river()` and `on_message()` are deleted. They are replaced
-  by `_seen_ids` (in-memory message_id set) and `_own_author` (per-room
-  MemberId dict, populated from riverctl once the upstream fix ships).
+  `stream.handle_stream()` (in `stream.py`) and `RiverMUC.on_message()`
+  (in `__init__.py`) are deleted. They are replaced by `_seen_ids`
+  (in-memory message_id set) and `_own_author` (per-room MemberId dict,
+  populated from riverctl once the upstream fix ships).
 
 - **Replay flooding is eliminated.** Restarting the gateway or
   reconnecting the stream no longer re-delivers messages already in the
@@ -230,7 +231,7 @@ flooding. Per-room configurability is deferred to a separate future ADR.
   `message_id` in its JSON output (currently a hardcoded
   `{"status":"success","message":"sent"}` — see
   `~/.local/gits/river/cli/src/commands/message.rs:163-166`), the
-  `on_message()` path could record the id into `_seen_ids` at send
+  `RiverMUC.on_message()` path could record the id into `_seen_ids` at send
   time, eliminating the race window and the need for author-lookup
   entirely. This is a second desirable upstream contribution to the
   river project; the `MemberId` request is the higher priority.
