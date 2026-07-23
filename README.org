@@ -51,8 +51,8 @@ mkdir --verbose --parents \
 ** 3. Deploy Prosody config and service unit
 
 #+begin_src shell
-cp --verbose prosody.cfg.lua ~/.config/prosody/
-cp --verbose prosody.service ~/.config/systemd/user/
+cp --verbose deploy/prosody.cfg.lua ~/.config/prosody/
+cp --verbose deploy/prosody.service ~/.config/systemd/user/
 #+end_src
 
 ** 4. Enable and start Prosody
@@ -90,14 +90,14 @@ the source code take effect without reinstalling.
 ** 7. Deploy and start the riverjabber gateway
 
 #+begin_src shell
-cp --verbose riverjabber.service ~/.config/systemd/user/
+cp --verbose deploy/riverjabber.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now riverjabber.service
 systemctl --user status --no-pager -l riverjabber.service
 #+end_src
 
 The gateway runs as a user systemd service, starts automatically on
-login, and restarts on failure.  See =riverjabber.service= for the
+login, and restarts on failure.  See =deploy/riverjabber.service= for the
 service definition.
 
 ** 8. Connect your XMPP client and join your first room

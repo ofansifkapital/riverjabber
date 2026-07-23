@@ -59,9 +59,9 @@ check_file() {
 # --- Pre-flight checks ---
 
 info "Pre-flight checks"
-check_file "${REPO_DIR}/prosody.cfg.lua"
-check_file "${REPO_DIR}/prosody.service"
-check_file "${REPO_DIR}/riverjabber.service"
+check_file "${REPO_DIR}/deploy/prosody.cfg.lua"
+check_file "${REPO_DIR}/deploy/prosody.service"
+check_file "${REPO_DIR}/deploy/riverjabber.service"
 check_file "${REPO_DIR}/pyproject.toml"
 success "All required files present"
 
@@ -140,8 +140,8 @@ success "Directories created"
 # --- Step 5: Deploy Prosody config and service ---
 
 info "Deploying Prosody config and service unit"
-cp --verbose "${REPO_DIR}/prosody.cfg.lua" "${PROSODY_CFG_DIR}/"
-cp --verbose "${REPO_DIR}/prosody.service" "${SYSTEMD_USER_DIR}/"
+cp --verbose "${REPO_DIR}/deploy/prosody.cfg.lua" "${PROSODY_CFG_DIR}/"
+cp --verbose "${REPO_DIR}/deploy/prosody.service" "${SYSTEMD_USER_DIR}/"
 success "Prosody config deployed"
 
 # --- Step 6: Enable and start Prosody ---
@@ -178,7 +178,7 @@ info "Installed slidge version: ${SLIDGE_VER}"
 # --- Step 9: Deploy and start riverjabber gateway ---
 
 info "Deploying and starting riverjabber gateway"
-cp --verbose "${REPO_DIR}/riverjabber.service" "${SYSTEMD_USER_DIR}/"
+cp --verbose "${REPO_DIR}/deploy/riverjabber.service" "${SYSTEMD_USER_DIR}/"
 systemctl --user daemon-reload
 systemctl --user enable --now riverjabber.service
 sleep 2
