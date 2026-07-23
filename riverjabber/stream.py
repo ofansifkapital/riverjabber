@@ -314,28 +314,49 @@ async def handle_stream(muc):
                         archive_only=True,
                     )
 
-                    # ADR-023: populate id_map so outgoing edits can
-                    # translate XMPP replace id → River message_id.
+                    # ADR-023/024: populate id_map so outgoing edits
+                    # and incoming/outgoing reactions can translate
+                    # between XMPP ids and River message_ids.
+                    #
+                    # The deque holds (xmpp_id, stanza_id) tuples:
+                    # - xmpp_id (msg.get_id()) is the XMPP stanza id
+                    #   that jabber.el assigned (e.g. "emacs-msg-...").
+                    #   Used by set_origin() → GroupMessagesOrigin,
+                    #   which _xmpp_msg_id_to_legacy() queries for
+                    #   outgoing edits (ADR-023).
+                    # - stanza_id is the UUID slidge's echo() generated
+                    #   for the stanza_id element.  jabber.el uses this
+                    #   as the message's :server-id, which XEP-0444
+                    #   reaction stanzas target.  Used by set_msg() →
+                    #   GroupMessages, which _legacy_to_xmpp() queries
+                    #   for incoming reactions (ADR-024) and
+                    #   _xmpp_msg_id_to_legacy() queries for outgoing
+                    #   reactions (ADR-024).
                     pending = muc.session._pending_xmpp_ids.get(
                         legacy_id
                     )
                     if pending:
-                        xmpp_id = pending.popleft()
+                        xmpp_id, stanza_id = pending.popleft()
                         with muc.xmpp.store.session() as orm:
                             muc.xmpp.store.id_map.set_origin(
                                 orm, muc.stored.id,
                                 str(message_id), xmpp_id,
                             )
+                            muc.xmpp.store.id_map.set_msg(
+                                orm, muc.stored.id,
+                                str(message_id), [stanza_id], True,
+                            )
                             orm.commit()
                         log.info(
                             "Populated id_map: river_msg_id=%s → "
-                            "xmpp_id=%s (for outgoing edits)",
-                            message_id, xmpp_id,
+                            "xmpp_id=%s (edits), stanza_id=%s "
+                            "(reactions)",
+                            message_id, xmpp_id, stanza_id,
                         )
                     else:
                         log.debug(
                             "No pending XMPP id for echo message_id=%s "
-                            "(edit mapping not populated)",
+                            "(edit/reaction mapping not populated)",
                             message_id,
                         )
 

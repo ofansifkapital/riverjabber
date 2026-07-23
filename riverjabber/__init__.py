@@ -123,17 +123,20 @@ class RiverSession(BaseSession):
         # a message we just sent — archive it silently (archive_only=True)
         # instead of delivering a duplicate to the XMPP client.
         self._own_author = {}  # legacy_id → MemberId string
-        # ADR-023: pending XMPP stanza-ids for user-sent messages that
+        # ADR-023/024: pending XMPP ids for user-sent messages that
         # have not yet been echoed back by River.  When on_message()
         # sends a message via riverctl, it can't return the River
         # message_id (riverctl doesn't provide it).  The dispatcher
-        # calls echo() after on_message() returns; we stash the XMPP
-        # stanza id (msg.get_id()) here.  When the echo event arrives
-        # via the stream with the real River message_id, we pop the
-        # stashed XMPP id and populate id_map so that outgoing edits
-        # (XEP-0308) can translate the XMPP replace id back to the
-        # River message_id.
-        self._pending_xmpp_ids = {}  # legacy_id → deque[str]
+        # calls echo() after on_message() returns; we stash a tuple of
+        # (xmpp_id, stanza_id) here:
+        # - xmpp_id = msg.get_id() (jabber.el's stanza id, e.g.
+        #   "emacs-msg-..."), used for set_origin() → outgoing edits.
+        # - stanza_id = super().echo() return value (slidge's UUID),
+        #   used for set_msg() → incoming/outgoing reactions.
+        # When the echo event arrives via the stream with the real
+        # River message_id, we pop the stashed pair and populate
+        # id_map (both GroupMessagesOrigin and GroupMessages).
+        self._pending_xmpp_ids = {}  # legacy_id → deque[(str, str)]
         # ADR-024: track our own outgoing reactions per message so we
         # can call riverctl message unreact when the XMPP user removes a
         # reaction (on_react with empty emojis list).  Session-scoped —
@@ -215,17 +218,28 @@ class RiverMUC(LegacyMUC):
         # slidge's LeaveGroup command already removes the bookmark
 
     async def echo(self, msg, legacy_msg_id=None):
-        """Override to stash the XMPP stanza id for ADR-023.
+        """Override to stash XMPP ids for ADR-023 (edits) and ADR-024
+        (reactions).
 
         The dispatcher calls echo() after on_message() returns.
         msg.get_id() is the XMPP stanza id that jabber.el assigned to
         the outgoing message (e.g. "emacs-msg-1784753748.752764").
 
-        We stash it in a per-room deque.  When the echo event arrives
-        via the stream with the real River message_id, the stream
-        handler pops the stashed XMPP id and populates id_map
-        (set_origin) so that outgoing XEP-0308 edits can translate
-        the XMPP replace id back to the River message_id.
+        super().echo() returns the stanza_id element value — a UUID
+        that slidge generates (since on_message() returns None, so
+        legacy_msg_id is None).  jabber.el uses this stanza_id as the
+        message's :server-id, which is what XEP-0444 reaction stanzas
+        target.
+
+        We stash both as a tuple in a per-room deque.  When the echo
+        event arrives via the stream with the real River message_id,
+        the stream handler pops the stashed pair and populates id_map:
+
+        - set_origin(river_id, xmpp_id) → GroupMessagesOrigin table,
+          used by _xmpp_msg_id_to_legacy() for outgoing edits (ADR-023).
+        - set_msg(river_id, [stanza_id]) → GroupMessages table, used by
+          _legacy_to_xmpp() for incoming reactions (ADR-024) and by
+          _xmpp_msg_id_to_legacy() for outgoing reactions (ADR-024).
         """
         xmpp_id = msg.get_id()
         # Don't stash for:
@@ -237,15 +251,18 @@ class RiverMUC(LegacyMUC):
         is_correction = msg.get_plugin("replace", check=True) is not None
         has_body = bool(msg["body"])
         if xmpp_id and not is_correction and has_body:
+            stanza_id = await super().echo(msg, legacy_msg_id)
             pending = self.session._pending_xmpp_ids.get(self.legacy_id)
             if pending is None:
                 pending = deque(maxlen=50)
                 self.session._pending_xmpp_ids[self.legacy_id] = pending
-            pending.append(xmpp_id)
+            pending.append((xmpp_id, stanza_id))
             log.debug(
-                "Stashed pending XMPP id %s for room %s (queue len=%d)",
-                xmpp_id, self.legacy_id, len(pending),
+                "Stashed pending XMPP ids for room %s: "
+                "xmpp_id=%s stanza_id=%s (queue len=%d)",
+                self.legacy_id, xmpp_id, stanza_id, len(pending),
             )
+            return stanza_id
         return await super().echo(msg, legacy_msg_id)
 
     async def on_message(self, message):
