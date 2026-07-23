@@ -72,20 +72,23 @@ def _apply_reply_to(content, reply_to):
 def _parse_stream_event(data):
     """Parse a single riverctl JSONL event dict into a structured tuple.
 
-    Returns ``(event_type, message_id, content, author_key, nickname)``
-    where *event_type* is the JSONL ``type`` field (``"message"``,
-    ``"edit"``, ``"delete"``, or a future/unknown type), *message_id* is
-    ``str(data["message_id"])`` or ``None`` when absent, and *content* has
-    already been passed through :func:`_apply_reply_to`.
+    Returns ``(event_type, message_id, content, author_key, nickname,
+    reactions)`` where *event_type* is the JSONL ``type`` field
+    (``"message"``, ``"edit"``, ``"delete"``, ``"reaction"``, or a
+    future/unknown type), *message_id* is ``str(data["message_id"])`` or
+    ``None`` when absent, *content* has already been passed through
+    :func:`_apply_reply_to`, and *reactions* is the ``reactions`` dict
+    (``{emoji: count}``) or ``{}`` when absent.
 
     Extracted as a pure function so it can be tested without slidge or
     River subprocess infrastructure.  Per ADR-021/023, ``type:"message"``
     is handled by the normal delivery path, ``type:"edit"`` is bridged as
     a XEP-0308 correction via ``part.correct()``, and ``type:"delete"`` is
-    logged and skipped (future work).  Unknown future types are returned
-    so the caller can log them and pass through as plain messages for
-    forward compatibility (riverctl README: "Bridges should key off
-    ``type`` and tolerate unknown future types").
+    logged and skipped (future work).  Per ADR-024, ``type:"reaction"`` is
+    bridged as a XEP-0444 reaction update via ``part.react()``.  Unknown
+    future types are returned so the caller can log them and pass through
+    as plain messages for forward compatibility (riverctl README: "Bridges
+    should key off ``type`` and tolerate unknown future types").
     """
     event_type = data.get("type", "message")
     raw_msg_id = data.get("message_id")
@@ -94,7 +97,8 @@ def _parse_stream_event(data):
     nickname = data.get("nickname", "")
     content = data.get("content", "")
     content = _apply_reply_to(content, data.get("reply_to"))
-    return (event_type, message_id, content, author_key, nickname)
+    reactions = data.get("reactions", {})
+    return (event_type, message_id, content, author_key, nickname, reactions)
 
 
 def _parse_owner_key_from_invite_output(stdout_text):

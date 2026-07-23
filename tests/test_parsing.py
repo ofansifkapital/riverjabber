@@ -190,12 +190,13 @@ def test_parse_stream_event_basic_message():
         "reactions": {},
         "reply_to": None,
     }
-    event_type, msg_id, content, author, nick = _parse_stream_event(data)
+    event_type, msg_id, content, author, nick, reactions = _parse_stream_event(data)
     assert event_type == "message"
     assert msg_id == "1571083066883263764"
     assert content == "Hello world"
     assert author == "XZH7MX7W"
     assert nick == "alice"
+    assert reactions == {}
 
 
 def test_parse_stream_event_negative_message_id():
@@ -207,21 +208,21 @@ def test_parse_stream_event_negative_message_id():
         "nickname": "bob",
         "content": "Negative id",
     }
-    _, msg_id, _, _, _ = _parse_stream_event(data)
+    _, msg_id, _, _, _, _ = _parse_stream_event(data)
     assert msg_id == "-42"
 
 
 def test_parse_stream_event_no_type_defaults_to_message():
     """Events without a type field default to "message"."""
     data = {"message_id": "123", "author": "KEY", "content": "hi"}
-    event_type, _, _, _, _ = _parse_stream_event(data)
+    event_type, _, _, _, _, _ = _parse_stream_event(data)
     assert event_type == "message"
 
 
 def test_parse_stream_event_no_message_id():
     """Events without message_id get None (e.g. system events)."""
     data = {"type": "message", "author": "KEY", "content": "joined the room"}
-    _, msg_id, _, _, _ = _parse_stream_event(data)
+    _, msg_id, _, _, _, _ = _parse_stream_event(data)
     assert msg_id is None
 
 
@@ -235,7 +236,7 @@ def test_parse_stream_event_reply_to():
         "content": "I agree",
         "reply_to": {"author": "BOB", "preview": "Original point"},
     }
-    _, _, content, _, _ = _parse_stream_event(data)
+    _, _, content, _, _, _ = _parse_stream_event(data)
     assert content == "> Original point\n\nI agree"
 
 
@@ -249,7 +250,7 @@ def test_parse_stream_event_edit_type():
         "content": "Edited content",
         "edited": True,
     }
-    event_type, msg_id, content, author, nick = _parse_stream_event(data)
+    event_type, msg_id, content, author, nick, _ = _parse_stream_event(data)
     assert event_type == "edit"
     assert msg_id == "777"
     assert content == "Edited content"
@@ -265,7 +266,7 @@ def test_parse_stream_event_delete_type():
         "author": "KEY",
         "timestamp": "2026-07-21T12:00:00Z",
     }
-    event_type, msg_id, content, _, _ = _parse_stream_event(data)
+    event_type, msg_id, content, _, _, _ = _parse_stream_event(data)
     assert event_type == "delete"
     assert msg_id == "777"
     assert content == ""  # delete events have no content
@@ -274,24 +275,72 @@ def test_parse_stream_event_delete_type():
 def test_parse_stream_event_unknown_type():
     """Unknown future types are returned as-is for forward compatibility."""
     data = {
-        "type": "reaction",
+        "type": "future_event",
         "message_id": "555",
         "author": "KEY",
         "content": "",
     }
-    event_type, _, _, _, _ = _parse_stream_event(data)
+    event_type, _, _, _, _, _ = _parse_stream_event(data)
+    assert event_type == "future_event"
+
+
+def test_parse_stream_event_reaction_type():
+    """type:"reaction" events are parsed with reactions dict (ADR-024)."""
+    data = {
+        "type": "reaction",
+        "message_id": "-2311647350182800868",
+        "author": "MAOKOLK5",
+        "nickname": "mynickname",
+        "reactions": {"👍": 1},
+        "room": "JCAh8UePoF7xWtEtDG2Q4kPx4G8n1qdzao6qdsxbEXhL",
+        "timestamp": "2026-07-23T10:02:25.731+00:00",
+    }
+    event_type, msg_id, content, author, nick, reactions = _parse_stream_event(data)
     assert event_type == "reaction"
+    assert msg_id == "-2311647350182800868"
+    assert content == ""  # reaction events have no content
+    assert author == "MAOKOLK5"
+    assert nick == "mynickname"
+    assert list(reactions.keys()) == ["👍"]
+
+
+def test_parse_stream_event_reaction_empty():
+    """type:"reaction" with empty reactions (last reaction removed)."""
+    data = {
+        "type": "reaction",
+        "message_id": "123",
+        "author": "KEY",
+        "reactions": {},
+    }
+    _, _, _, _, _, reactions = _parse_stream_event(data)
+    assert reactions == {}
+
+
+def test_parse_stream_event_message_with_reactions():
+    """type:"message" events carry initial reactions snapshot (ADR-024 §1b)."""
+    data = {
+        "type": "message",
+        "message_id": "999",
+        "author": "KEY",
+        "nickname": "alice",
+        "content": "Hello",
+        "reactions": {"👍": 2, "❤️": 1},
+    }
+    _, _, _, _, _, reactions = _parse_stream_event(data)
+    assert set(reactions.keys()) == {"👍", "❤️"}
+    assert reactions["👍"] == 2
+    assert reactions["❤️"] == 1
 
 
 def test_parse_stream_event_missing_author():
     """Missing author defaults to 'Unknown'."""
     data = {"type": "message", "message_id": "1", "content": "hi"}
-    _, _, _, author, _ = _parse_stream_event(data)
+    _, _, _, author, _, _ = _parse_stream_event(data)
     assert author == "Unknown"
 
 
 def test_parse_stream_event_missing_nickname():
     """Missing nickname defaults to empty string."""
     data = {"type": "message", "message_id": "1", "author": "KEY", "content": "hi"}
-    _, _, _, _, nick = _parse_stream_event(data)
+    _, _, _, _, nick, _ = _parse_stream_event(data)
     assert nick == ""
