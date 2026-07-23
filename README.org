@@ -11,7 +11,7 @@ they come along.
 
 -----
 
-riverjabber is a local XMPP gateway that bridges [[https://freenet.org/][Freenet River 2.0]]
+riverjabber is a local XMPP gateway that bridges [[https://freenet.org/][Freenet River]]
 chat rooms to XMPP.  With it, you can participate in River chat rooms
 using any standard XMPP client (Gajim, jabber.el, etc.).
 
