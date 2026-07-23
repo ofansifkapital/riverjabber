@@ -1,6 +1,5 @@
 /.agent-shell/
 __pycache__/
-/river-invite-code
 /*.egg-info/
 /.venv/
 /.dumbjump
