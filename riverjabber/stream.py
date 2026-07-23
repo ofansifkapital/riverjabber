@@ -102,7 +102,7 @@ async def handle_stream(muc):
 
                 data = json.loads(raw_json)
                 event_type, message_id, content, author_key, \
-                    nickname = _parse_stream_event(data)
+                    nickname, reactions = _parse_stream_event(data)
 
                 # Per ADR-021/023: branch on the ``type`` field.
                 #
@@ -162,6 +162,60 @@ async def handle_stream(muc):
                         "(future work)",
                         message_id,
                     )
+                    continue
+
+                # ---------------------------------------------------
+                # ADR-024: incoming reaction (River → XMPP)
+                # ---------------------------------------------------
+                # River emits a dedicated type:"reaction" event when
+                # reactions on an already-streamed message change
+                # (someone adds or removes a reaction).  It carries the
+                # current full reaction state ({emoji: count}), not a
+                # delta.  The ``author`` field is the message author
+                # (not the reactor — verified in production, see ADR-024
+                # Context).  We look up the participant by the message
+                # author and call part.react(legacy_msg_id, emojis),
+                # which sends a XEP-0444 stanza.
+                #
+                # This branch sits before the de-dup block (like
+                # type:"edit" and type:"delete") because a reaction is
+                # not a message delivery — it's an update to an
+                # already-delivered message.
+                #
+                # When reactions is {} (empty — last reaction removed),
+                # emojis is an empty list.  part.react(msg_id, []) sends
+                # a XEP-0444 stanza with an empty reaction set, which
+                # tells the XMPP client to clear all reactions on that
+                # message.
+                if event_type == "reaction":
+                    if message_id is None:
+                        log.warning(
+                            "Reaction event without message_id, "
+                            "skipping: %s",
+                            raw_json,
+                        )
+                        continue
+
+                    emojis = list(reactions.keys())
+
+                    short_hash = author_key[:8]
+                    display_name = (
+                        f"{nickname}.{short_hash}"
+                        if nickname else short_hash
+                    )
+                    part = await muc.get_participant(
+                        display_name, occupant_id=author_key,
+                        store=False,
+                    )
+                    if part.nickname != display_name:
+                        part.nickname = display_name
+
+                    log.info(
+                        "Bridging reaction message_id=%s author=%s "
+                        "emojis=%s as XEP-0444 reaction",
+                        message_id, author_key, emojis,
+                    )
+                    part.react(message_id, emojis)
                     continue
 
                 if event_type != "message":
@@ -333,6 +387,19 @@ async def handle_stream(muc):
                 # archive, enabling de-dup (ADR-022), edits (ADR-023),
                 # and reactions (ADR-024).
                 part.send_text(content, legacy_msg_id=message_id)
+
+                # ADR-024: apply initial reactions snapshot if the
+                # message already has reactions at delivery time (e.g.
+                # during --initial-messages replay, a message that was
+                # reacted to before the gateway started).  Subsequent
+                # reaction changes come via type:"reaction" events.
+                if reactions:
+                    emojis = list(reactions.keys())
+                    log.info(
+                        "Initial reactions on new message_id=%s: %s",
+                        message_id, emojis,
+                    )
+                    part.react(message_id, emojis)
 
                 # Record in the in-memory cache for fast-path de-dup.
                 room_seen.add(message_id)

@@ -134,6 +134,11 @@ class RiverSession(BaseSession):
         # (XEP-0308) can translate the XMPP replace id back to the
         # River message_id.
         self._pending_xmpp_ids = {}  # legacy_id → deque[str]
+        # ADR-024: track our own outgoing reactions per message so we
+        # can call riverctl message unreact when the XMPP user removes a
+        # reaction (on_react with empty emojis list).  Session-scoped —
+        # lost on restart; see ADR-024 Consequences for the edge case.
+        self._our_reactions = {}  # legacy_id → {message_id: set[emoji]}
 
     async def login(self, psw=None):
         return "Connected to River Gateway successfully!"
@@ -323,6 +328,90 @@ class RiverMUC(LegacyMUC):
         if proc.returncode != 0:
             log.error(f"Failed to send message: {stderr.decode()}")
             raise Exception(f"River failed to send: {stderr.decode().strip()}")
+
+    async def on_react(self, legacy_msg_id, emojis, thread=None):
+        """Outgoing: XMPP client → River reaction via riverctl.
+
+        ADR-024: slidge's dispatcher calls this when the XMPP user sends
+        or removes a XEP-0444 reaction.  *legacy_msg_id* is the River
+        message_id (translated via id_map by the dispatcher).
+        *emojis* is a list of emoji strings — an empty list means the
+        user removed all their reactions.
+
+        For non-empty *emojis*: call ``riverctl message react`` for each
+        emoji and record it in ``_our_reactions`` so we know what to
+        unreact when the user removes their reaction later.
+
+        For empty *emojis*: look up what we previously reacted with in
+        ``_our_reactions`` and call ``riverctl message unreact`` for each,
+        then clear the set.  If the gateway restarted (cold
+        ``_our_reactions``), we can't unreact — the River-side reaction
+        persists until the user reacts and unreacts again (ADR-024
+        Consequences).
+        """
+        real_key = await get_real_owner_key(self.legacy_id)
+        legacy_id = self.legacy_id
+
+        if emojis:
+            # Adding/reacting with emojis
+            our = self.session._our_reactions.get(legacy_id, {})
+            our_set = our.get(legacy_msg_id, set())
+            for emoji in emojis:
+                # Use -- so clap treats negative message_ids as
+                # positional values, not flags (same as ADR-023 edits).
+                proc = await asyncio.create_subprocess_exec(
+                    RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
+                    "message", "react", "--",
+                    real_key, legacy_msg_id, emoji,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                _, stderr = await proc.communicate()
+                if proc.returncode != 0:
+                    log.error(
+                        "Failed to react %s on msg %s: %s",
+                        emoji, legacy_msg_id, stderr.decode(),
+                    )
+                else:
+                    our_set.add(emoji)
+                    log.info(
+                        "Reacted %s on message_id=%s via riverctl",
+                        emoji, legacy_msg_id,
+                    )
+            our[legacy_msg_id] = our_set
+            self.session._our_reactions[legacy_id] = our
+        else:
+            # Removing all reactions — unreact each emoji we previously
+            # reacted with.
+            our = self.session._our_reactions.get(legacy_id, {})
+            our_set = our.pop(legacy_msg_id, set())
+            if not our_set:
+                log.warning(
+                    "on_react with empty emojis for msg %s but no "
+                    "tracked reactions (cold restart?) — cannot unreact",
+                    legacy_msg_id,
+                )
+                return
+            for emoji in our_set:
+                proc = await asyncio.create_subprocess_exec(
+                    RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
+                    "message", "unreact", "--",
+                    real_key, legacy_msg_id, emoji,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                _, stderr = await proc.communicate()
+                if proc.returncode != 0:
+                    log.error(
+                        "Failed to unreact %s on msg %s: %s",
+                        emoji, legacy_msg_id, stderr.decode(),
+                    )
+                else:
+                    log.info(
+                        "Unreacted %s on message_id=%s via riverctl",
+                        emoji, legacy_msg_id,
+                    )
+            self.session._our_reactions[legacy_id] = our
 
     async def fill_participants(self):
         """
