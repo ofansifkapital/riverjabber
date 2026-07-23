@@ -1,6 +1,6 @@
 # ADR-024: Emoji reactions bridging via XEP-0444 (both directions)
 
-Date: 2026-07-21
+Date: 2026-07-21 (original), revised 2026-07-23
 
 ## Status
 
@@ -9,22 +9,95 @@ Accepted
 ## Context
 
 River supports emoji reactions on messages. The `riverctl message stream
---format json` JSONL output carries a `reactions` field on every
-`type:"message"` event:
+--format json` JSONL output carries reactions via **two mechanisms**:
+
+1. **`reactions` field on `type:"message"` and `type:"edit"` events:** a
+   map of `{emoji: count}` representing the *snapshot* of reactions at
+   the time the message was emitted. An empty `{}` means no reactions.
+   This field is always present on message/edit events (verified in
+   production logs, 2026-07-23).
+
+2. **`type:"reaction"` event (dedicated):** a separate event type emitted
+   by riverctl when reactions on an already-streamed message *change*
+   (someone adds or removes a reaction). It carries the **current full
+   state** of reactions on the message, not a delta:
 
 ```json
-{"type":"message","message_id":"-4229506686002845667",
- "reactions":{"👋":1},...}
+{"type":"reaction","message_id":"-2311647350182800868",
+ "author":"MAOKOLK5","nickname":"mynickname",
+ "reactions":{"👍":1},
+ "room":"JCAh8UePoF7xWtEtDG2Q4kPx4G8n1qdzao6qdsxbEXhL",
+ "timestamp":"2026-07-23T10:02:25.731+00:00"}
 ```
+
+Key properties of the `type:"reaction"` event (verified in production,
+2026-07-23):
+
+- **`author` is the message author, not the reactor.** When user A
+  reacts to user B's message, the `type:"reaction"` event carries
+  `author: B` (the message author) and `nickname: B's nickname`. The
+  reactor's identity is not exposed in the stream JSON — River only
+  reports *which message* was reacted to and *what* the current reaction
+  set is. Internally, River's contract state stores per-reactor
+  identities (`HashMap<String, Vec<MemberId>>` — each emoji maps to a
+  list of MemberIds), and the River webUI uses this to show reactor
+  nicknames on hover (e.g. "ofansifkapital-xmpp, Ian"). However,
+  riverctl's stream JSON output deliberately strips this to just counts
+  (`api.rs:4118`: `v.len()` discards the `Vec<MemberId>`), so the
+  gateway has no access to reactor identities. This is a riverctl output
+  limitation, not a River protocol limitation — a future riverctl version
+  could expose per-reactor data, which would enable richer display in
+  the gateway (e.g. per-reactor puppeting or tooltip-style attribution).
+- **No `content` field.** Reaction events carry no message text.
+- **`reactions` is the full current state.** When the last reaction is
+  removed, `reactions` is `{}`.
+- **No re-emission during initial replay.** riverctl seeds a reactions
+  fingerprint for every initially-shown message
+  (`subscribe_and_stream`, `api.rs:4910–4913`), so reactions already
+  present at stream start are *not* re-emitted as `type:"reaction"`
+  events. Only changes *after* the stream started produce them. This
+  means no reaction-stanza flood on reconnect.
 
 `reactions` is a map of `{emoji: count}` — the emoji is a Unicode
 character, and the count is the number of distinct River users who
-reacted with that emoji. An empty `{}` means no reactions.
+reacted with that emoji. XEP-0444 reactions are a *set of emojis from
+one XMPP entity*, with no count concept. There is no way to represent
+"3 people reacted with 👍" in a single XEP-0444 stanza.
 
-Until now, riverjabber discards this field. The XMPP user never sees
-River-side reactions. Conversely, the XMPP user cannot react to messages
-from their XMPP client and have the reaction propagate to River, because
-the gateway does not override slidge's `on_react()` handler.
+**How other slidge-based gateways display counts.** Matridge (Matrix →
+XMPP) shows reaction counts in jabber.el (e.g. `2⬆️  1👎️`). It achieves
+this not through any count field in XEP-0444, but by sending **one
+reaction stanza per reactor**: each Matrix user's reaction is sent from
+that user's own slidge participant (`get_participant_by_legacy_id(
+event.sender)` → `participant.react(msg_id, [emoji])`). jabber.el counts
+distinct sender JIDs per emoji and displays the number. This requires
+per-reactor identity, which Matrix exposes in its reaction events.
+
+riverjabber cannot use this approach for two reasons:
+
+1. **riverctl does not expose reactor identity.** The `type:"reaction"`
+   event carries only the message author, not the reactor (see above).
+   River's internal state tracks `Vec<MemberId>` per emoji, but
+   riverctl's stream JSON strips this to just counts. Without knowing
+   *who* reacted, we cannot send a stanza from the reactor's participant.
+
+2. **ADR-011's in-memory participant model.** Even if riverctl exposed
+   reactor identities, per-reactor reaction stanzas would require
+   creating participants for every reactor (not just message authors),
+   which expands the participant set beyond what ADR-011 envisioned.
+
+If a future riverctl version exposes per-reactor MemberIds in the
+stream JSON, the gateway could adopt matridge's approach and display
+counts. Until then, the aggregate display model (emoji set only, no
+counts) is the best we can do.
+
+Until now, riverjabber discards reactions entirely. The `type:"reaction"`
+event hits the "unknown stream event type" warning and is silently
+dropped by de-dup (the `message_id` is already in `_seen_ids`). The
+`reactions` field on `type:"message"` events is never read. Conversely,
+the XMPP user cannot react to messages from their XMPP client and have
+the reaction propagate to River, because the gateway does not override
+slidge's `on_react()` handler.
 
 XMPP has a native protocol for reactions: XEP-0444 (Message Reactions).
 Gajim, Conversations, and jabber.el all support it. slidge 0.4.1 exposes
@@ -33,7 +106,9 @@ both directions:
 - **River → XMPP:** `LegacyParticipant.react(legacy_msg_id, emojis)`
   (`slidge/core/mixins/message_text.py:171`). Sends a XEP-0444 reactions
   stanza with the given emoji set, looking up the XMPP stanza-id via
-  `id_map`.
+  `id_map` (`_legacy_to_xmpp()` → `id_map.get_xmpp()`). Falls back to
+  using the `legacy_msg_id` itself as the stanza-id if `id_map` has no
+  entry.
 - **XMPP → River:** `async def on_react(self, legacy_msg_id, emojis,
   thread)` on `LegacyMUC` (`slidge/core/mixins/recipient.py:90`).
   slidge's dispatcher calls this when the XMPP user sends a reaction;
@@ -49,11 +124,6 @@ riverctl message unreact <room> <message_id> <emoji>
 
 ### Reaction display model: aggregate
 
-River's `reactions` field is `{emoji: count}` — a per-emoji aggregate
-across all River users. XEP-0444 reactions are a *set of emojis from one
-XMPP entity*, with no count concept. There is no way to represent "3
-people reacted with 👍" in a single XEP-0444 stanza.
-
 Per user decision (2026-07-21 discussion), we adopt the **aggregate**
 display model: the gateway shows the union of all active emojis on a
 message, regardless of how many River users reacted with each. So
@@ -66,54 +136,125 @@ require per-author puppeting (which ADR-011 explicitly chose against).
 
 ### 1. Incoming reactions (River → XMPP)
 
-On every `type:"message"` event that passes the de-dup checks
-(ADR-022), after delivering the message text via `send_text()` in
-`stream.handle_stream()`, check
-the `reactions` field. If non-empty, call:
+#### 1a. `type:"reaction"` event — the primary pathway
+
+Add a new branch in `stream.handle_stream()` for `type:"reaction"`,
+alongside the existing `type:"edit"` and `type:"delete"` branches. It
+branches *before* the de-dup logic (like edit/delete), because a
+reaction event is not a message delivery — it's an update to an
+already-delivered message:
 
 ```python
+if event_type == "reaction":
+    if message_id is None:
+        log.warning("Reaction event without message_id, skipping: %s", raw_json)
+        continue
+
+    reactions = data.get("reactions", {})
+    emojis = list(reactions.keys())  # may be empty (last reaction removed)
+
+    short_hash = author_key[:8]
+    display_name = f"{nickname}.{short_hash}" if nickname else short_hash
+    part = await muc.get_participant(
+        display_name, occupant_id=author_key, store=False
+    )
+    if part.nickname != display_name:
+        part.nickname = display_name
+
+    log.info(
+        "Bridging reaction message_id=%s author=%s emojis=%s",
+        message_id, author_key, emojis,
+    )
+    part.react(message_id, emojis)
+    continue
+```
+
+The `author` field on a `type:"reaction"` event is the **message
+author** (verified in production, 2026-07-23 — reacting to someone
+else's message produces `author` = their MemberId, not the reactor's).
+We look up the participant by this author, so the reaction stanza
+appears to come "from" the participant who sent the original message.
+This is correct XMPP semantics: the reaction is attached to that
+participant's message.
+
+When `reactions` is `{}` (empty — the last reaction was removed),
+`emojis` is an empty list. Calling `part.react(message_id, [])` sends a
+XEP-0444 stanza with an empty reaction set, which tells the XMPP client
+to clear all reactions on that message. This is the correct behavior.
+
+`part.react()` calls `_legacy_to_xmpp(message_id)` which queries
+`id_map` for the XMPP stanza-id. If the message was previously delivered
+(ADR-021 `send_text(legacy_msg_id=...)`) or echo-suppressed with
+`set_origin()` (ADR-023), `id_map` has the mapping and the reaction
+renders on the correct message. If the message predates ADR-021
+deployment, `id_map` falls back to the River `message_id` itself as the
+stanza-id, and the XMPP client likely won't match it — the reaction
+won't render. This is the same acceptable degradation as ADR-023's edit
+limitation for pre-existing history.
+
+#### 1b. `type:"message"` initial reactions
+
+On the normal delivery path (after `send_text()`), check the `reactions`
+field for the initial reaction snapshot:
+
+```python
+# Normal delivery path (after de-dup checks pass)
+part.send_text(content, legacy_msg_id=message_id)
+room_seen.add(message_id)
+muc.session._seen_ids[legacy_id] = room_seen
+
+# Initial reactions snapshot (if any reactions were present at delivery time)
 reactions = data.get("reactions", {})
 if reactions:
     emojis = list(reactions.keys())
-    part.react(str(data["message_id"]), emojis)
+    log.info(
+        "Initial reactions on new message_id=%s: %s",
+        message_id, emojis,
+    )
+    part.react(message_id, emojis)
 ```
 
-`part.react()` sends a XEP-0444 stanza with the full current emoji set.
-Calling it on every message event (not just when reactions change) is
-correct — slidge handles the diffing, and River's `reactions` field
-always carries the *current* state, not a delta.
+This handles the case where a message is delivered for the first time
+and already has reactions (e.g., during `--initial-messages` replay, a
+message that was reacted to before the gateway started). The reaction
+snapshot is applied once, at delivery time. Subsequent reaction changes
+come via `type:"reaction"` events (§1a).
 
-**Subtlety — reaction updates on our own messages.** When someone reacts
-to a message we sent, River re-emits it with `reactions` populated and
-`author == our_author`. ADR-022's author-lookup fallback only applies to
-`type:"message"` events where the message is being **delivered as new**
-(passing the de-dup checks). But a reaction update is not a new message
-— it's a re-emission of an already-delivered message. If the message_id
-is already in `id_map` (which it is, because we delivered it earlier),
-the de-dup check in ADR-022 skips the `send_text()` call — but we must
-**not** skip the `react()` call. The de-dup logic must be structured so
-that:
+No de-dup restructuring is needed. The `type:"reaction"` branch (§1a)
+sits before the de-dup block (like `type:"edit"`), so it never hits the
+`continue`-based de-dup paths. The initial-reactions check (§1b) sits in
+the normal delivery path only — the only path where a new message is
+being delivered. Echo-suppressed messages (our own echoes) have
+`reactions:{}` at echo time (nobody has reacted yet), so no reactions
+check is needed there.
 
-- `send_text()` is skipped if `message_id` is already in `id_map` /
-  `_seen_ids` (the message text is already delivered).
-- `react()` is called if the `reactions` field is non-empty, regardless
-  of whether the message text was just delivered or already known.
+#### 1c. `_parse_stream_event()` changes
 
-This means the reaction check happens *after* the de-dup check, and
-applies to both new and already-known messages:
+Add `reactions` to the return tuple of `_parse_stream_event()` in
+`riverctl.py`, following the established pattern (ADR-018) of routing
+all field extraction through this pure function:
 
 ```python
-message_id = str(data["message_id"])
-if message_id not in seen and message_id not in id_map:
-    # new message — deliver text
-    part.send_text(content, legacy_msg_id=message_id, ...)
-    seen.add(message_id)
-
-# reactions: apply regardless of whether text was just delivered
-reactions = data.get("reactions", {})
-if reactions:
-    part.react(message_id, list(reactions.keys()))
+def _parse_stream_event(data):
+    event_type = data.get("type", "message")
+    raw_msg_id = data.get("message_id")
+    message_id = str(raw_msg_id) if raw_msg_id is not None else None
+    author_key = data.get("author", "Unknown")
+    nickname = data.get("nickname", "")
+    content = data.get("content", "")
+    content = _apply_reply_to(content, data.get("reply_to"))
+    reactions = data.get("reactions", {})
+    return (event_type, message_id, content, author_key, nickname, reactions)
 ```
+
+The stream loop unpacks the 6-tuple and uses `reactions` in both the
+`type:"reaction"` branch (§1a) and the `type:"message"` initial-reactions
+check (§1b). `type:"edit"` and `type:"delete"` events also carry
+`reactions` in their JSON, but we do not apply reactions in those
+branches — edits are handled by `part.correct()` and the reaction
+snapshot is stale by the time the edit arrives (any reactions on the
+message will have already been applied via the initial delivery or a
+prior `type:"reaction"` event).
 
 ### 2. Outgoing reactions (XMPP → River)
 
@@ -143,6 +284,21 @@ and call `riverctl message react`. On `on_react()` with empty `emojis`,
 iterate the set and call `riverctl message unreact` for each, then clear
 the set.
 
+**Negative message_ids:** River uses signed i64 IDs, so roughly half
+are negative (e.g. `-2311647350182800868`). clap (riverctl's CLI parser)
+interprets a leading `-` as a flag prefix. We insert `--` before the
+positional args so clap treats them as values. The `--config-dir` global
+arg must come before `--` (everything after `--` is positional). This is
+the same pattern used in ADR-023's outgoing edit path:
+
+```python
+proc = await asyncio.create_subprocess_exec(
+    RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
+    "message", "react", "--", real_key, legacy_msg_id, emoji,
+    ...
+)
+```
+
 ### 3. Aggregate display mismatch (acceptable)
 
 When the XMPP user reacts via the gateway, it is the **gateway's River
@@ -164,14 +320,37 @@ multi-user reaction system and is not a bug.
   react` / `unreact`.
 
 - **Depends on ADR-021** (`id_map` population, so `part.react()` can
-  resolve the stanza-id) and **ADR-022** (de-dup logic must be
-  structured to allow `react()` calls on already-delivered messages).
-  Implementing ADR-024 before ADR-021/022 would result in reactions
-  that fail to render because `id_map` is empty.
+  resolve the stanza-id) and **ADR-022** (de-dup logic — unchanged, but
+  the `type:"reaction"` branch must sit before it).
 
-- **Aggregate display loses count information.** The XMPP user cannot
+- **No de-dup restructuring required.** The `type:"reaction"` event is a
+  separate event type that branches before the de-dup block, like
+  `type:"edit"` and `type:"delete"`. The existing `continue`-based
+  control flow in `stream.py` is untouched.
+
+- **No reconnect flood.** riverctl seeds reaction fingerprints for
+  initially-shown messages (`api.rs:4910–4913`), so `type:"reaction"`
+  events are not emitted during `--initial-messages` replay. Only live
+  reaction changes produce them. The `reactions` field on replayed
+  `type:"message"` events does carry the initial state, but that is
+  applied once per message at delivery time (§1b), not repeatedly.
+
+- **Aggregate display loses count information.** The `reactions` field
+  we receive from riverctl does include counts (e.g. `{"👍": 2}`), and
+  River's internal state even tracks per-reactor identities. However,
+  XEP-0444 has no mechanism to express counts — a reactions stanza is
+  just a set of emoji characters with no cardinality. We send
+  `list(reactions.keys())`, which discards the count. This is a protocol
+  limitation of XEP-0444, not a riverctl limitation. The XMPP user cannot
   see how many River users reacted with a given emoji. This is a
   deliberate trade-off to avoid per-author puppeting (ADR-011).
+
+  Other slidge-based gateways (e.g. matridge) display counts by sending
+  one reaction stanza per reactor from that reactor's own participant —
+  jabber.el counts distinct sender JIDs per emoji. This requires
+  per-reactor identity, which riverctl does not expose (see Context
+  section for details). If a future riverctl version exposes per-reactor
+  MemberIds, the gateway could adopt this approach.
 
 - **In-memory `_our_reactions` tracking is session-scoped.** If the
   gateway restarts, we lose track of which emojis we reacted with. On
@@ -182,22 +361,45 @@ multi-user reaction system and is not a bug.
   persist `_our_reactions` to `rooms.json` or slidge's DB.
 
 - **REACTIONS_SINGLE_EMOJI is False by default** in slidge
-  (`ChatterDiscoMixin`), so the XMPP user can react with multiple emojis
-  on a single message. River supports multiple distinct emoji reactions
-  per user, so this maps cleanly.
+  (`slidge/core/mixins/recipient.py:10`), so the XMPP user can react
+  with multiple emojis on a single message. River supports multiple
+  distinct emoji reactions per user, so this maps cleanly.
+
+- **Pre-existing history reactions are degraded.** Messages delivered
+  before ADR-021 was deployed have no `id_map` entry. `type:"reaction"`
+  events for those messages will call `react()`, which falls back to
+  using the River `message_id` as the stanza-id. The XMPP client likely
+  won't match it, so the reaction won't render. This is acceptable — it
+  only affects the transition period, same as ADR-023's edit limitation.
 
 ## References
 
 - Depends on [ADR-021](021-message-identity-via-river-message-id.md)
   (`id_map` population)
 - Depends on [ADR-022](022-replay-dedup-and-echo-suppression-via-id-map-and-author-lookup.md)
-  (de-dup logic structured to allow `react()` on known messages)
+  (de-dup logic — `type:"reaction"` branch sits before it)
+- Depends on [ADR-023](023-message-edit-bridging-via-xep-0308.md)
+  (`echo()` override + `set_origin()` populates `id_map` for own
+  messages, enabling `react()` on echo-suppressed messages)
 - slidge `LegacyParticipant.react()` —
   `slidge/core/mixins/message_text.py:171`
+- slidge `LegacyParticipant._legacy_to_xmpp()` (queries `id_map` for
+  stanza-id, falls back to `legacy_id`) —
+  `slidge/core/mixins/message_maker.py:106`
 - slidge `LegacyMUC.on_react()` (override target) —
   `slidge/core/mixins/recipient.py:90`
 - slidge `REACTIONS_SINGLE_EMOJI = False` default —
-  `slidge/core/mixins/disco.py:86`
+  `slidge/core/mixins/recipient.py:10`
+- slidge dispatcher `on_reactions()` (translates XMPP reaction id to
+  legacy id via `_xmpp_msg_id_to_legacy()`, calls `on_react()`) —
+  `slidge/core/dispatcher/message/message.py:322-373`
+- riverctl `type:"reaction"` event emission —
+  `~/.local/gits/river/cli/src/api.rs:4075-4134`
+- riverctl `output_message()` (carries `reactions` field on
+  `type:"message"`/`type:"edit"`) —
+  `~/.local/gits/river/cli/src/api.rs:4195-4310`
+- riverctl reaction fingerprint seeding (suppresses replay) —
+  `~/.local/gits/river/cli/src/api.rs:4910-4913`
 - riverctl `message react` / `message unreact` subcommands —
   `~/.local/gits/river/cli/src/commands/message.rs:461-500`
 - XEP-0444: Message Reactions — https://xmpp.org/extensions/xep-0444.html
