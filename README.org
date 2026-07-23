@@ -157,36 +157,6 @@ human in the XMPP side of the room.
 For full design rationale, decisions, and roadmap, see
 [[file:docs/architecture.md]] and [[file:docs/decisions/README.md][design decisions]].
 
-* Roadmap
-
-** DONE fix slidge 0.4.0 compatibility
-
-CLOSED: [2026-07-14] Adapted gateway code for slidge 0.4.0.  Key
-changes: =on_text= → =on_message= (moved from session to MUC),
-=on_leave_group= → =on_leave_space=, manual participant creation
-replaced with =get_participant(store=False)=, =update_participant=
-replaced with direct nickname assignment.
-
-* Won't Do
-
-** Reactions (XEP-0444)
-
-River supports reactions (=riverctl= sends them in the JSONL stream),
-but bridging them to XMPP is not a priority.  Reactions are silently
-dropped.
-
-** Conversations.im
-
-Conversations.im requires TLS encryption and will not connect to a
-plaintext local Prosody server.  Use the River web UI
-(=http://localhost:7509=) on Android instead.
-
-** Attachments (XEP-0367)
-
-River does not currently support file attachments.  If it does in the
-future, the gateway should at most display a clickable link to download
-the file.
-
 * License
 
 : AGPL-3.0-or-later
