@@ -1,3 +1,5 @@
+#+html: <img src="assets/riverjabber-logo.png" alt="riverjabber logo" width="160" align="left">
+
 #+title: riverjabber — Freenet River to XMPP Gateway
 
 *Warning!:* /AI ASSISTED CODE!/.  Even though I try to review every
