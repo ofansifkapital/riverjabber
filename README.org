@@ -1,4 +1,4 @@
-#+title: riverjabber — River/Freenet to XMPP Gateway
+#+title: riverjabber — Freenet River to XMPP Gateway
 
 *Warning!:* /AI ASSISTED CODE!/.  Even though I try to review every
 change the AI Agent makes to this repository, it is beyond my current
