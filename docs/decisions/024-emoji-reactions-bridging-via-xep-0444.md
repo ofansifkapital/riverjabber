@@ -106,9 +106,9 @@ both directions:
 - **River → XMPP:** `LegacyParticipant.react(legacy_msg_id, emojis)`
   (`slidge/core/mixins/message_text.py:171`). Sends a XEP-0444 reactions
   stanza with the given emoji set, looking up the XMPP stanza-id via
-  `id_map` (`_legacy_to_xmpp()` → `id_map.get_xmpp()`). Falls back to
-  using the `legacy_msg_id` itself as the stanza-id if `id_map` has no
-  entry.
+  `id_map` (`_legacy_to_xmpp()` → `id_map.get_xmpp()` → `GroupMessages`
+  table). Falls back to using the `legacy_msg_id` itself as the
+  stanza-id if `id_map` has no entry.
 - **XMPP → River:** `async def on_react(self, legacy_msg_id, emojis,
   thread)` on `LegacyMUC` (`slidge/core/mixins/recipient.py:90`).
   slidge's dispatcher calls this when the XMPP user sends a reaction;
@@ -150,7 +150,6 @@ if event_type == "reaction":
         log.warning("Reaction event without message_id, skipping: %s", raw_json)
         continue
 
-    reactions = data.get("reactions", {})
     emojis = list(reactions.keys())  # may be empty (last reaction removed)
 
     short_hash = author_key[:8]
@@ -182,15 +181,21 @@ When `reactions` is `{}` (empty — the last reaction was removed),
 XEP-0444 stanza with an empty reaction set, which tells the XMPP client
 to clear all reactions on that message. This is the correct behavior.
 
-`part.react()` calls `_legacy_to_xmpp(message_id)` which queries
-`id_map` for the XMPP stanza-id. If the message was previously delivered
-(ADR-021 `send_text(legacy_msg_id=...)`) or echo-suppressed with
-`set_origin()` (ADR-023), `id_map` has the mapping and the reaction
-renders on the correct message. If the message predates ADR-021
-deployment, `id_map` falls back to the River `message_id` itself as the
-stanza-id, and the XMPP client likely won't match it — the reaction
-won't render. This is the same acceptable degradation as ADR-023's edit
-limitation for pre-existing history.
+`part.react()` calls `_legacy_to_xmpp(message_id)` which queries the
+**`GroupMessages`** table in `id_map` (via `id_map.get_xmpp()`) for the
+XMPP stanza-id. If the message was previously delivered via the normal
+path (ADR-021 `send_text(legacy_msg_id=...)`), `_legacy_to_xmpp()`
+finds no entry in `GroupMessages` (slidge only populates
+`GroupMessages` for user-sent messages via the dispatcher) and falls
+back to the River `message_id` itself. For incoming messages, this
+fallback works correctly: slidge's `_set_msg_id()` sets the
+`stanza_id` element to the `legacy_msg_id` (the River message_id), and
+jabber.el stores this as the message's `:server-id` — so the reaction's
+`to_id` matches.
+
+For the user's **own messages** (echo-suppressed), the situation is
+more complex and requires populating `GroupMessages` manually. See
+§1d below.
 
 #### 1b. `type:"message"` initial reactions
 
@@ -204,7 +209,6 @@ room_seen.add(message_id)
 muc.session._seen_ids[legacy_id] = room_seen
 
 # Initial reactions snapshot (if any reactions were present at delivery time)
-reactions = data.get("reactions", {})
 if reactions:
     emojis = list(reactions.keys())
     log.info(
@@ -256,6 +260,84 @@ snapshot is stale by the time the edit arrives (any reactions on the
 message will have already been applied via the initial delivery or a
 prior `type:"reaction"` event).
 
+#### 1d. `id_map` dual-table population for own messages
+
+**The problem:** slidge's `id_map` has two separate tables for
+legacy↔XMPP id mappings:
+
+- **`GroupMessagesOrigin`** — populated by `set_origin()`, queried by
+  `get_origin()` / `_xmpp_msg_id_to_legacy()` with `origin=True`. Used
+  for **outgoing edits** (ADR-023): the dispatcher translates the XMPP
+  `replace` id to the River `message_id` via this table.
+- **`GroupMessages`** — populated by `set_msg()`, queried by
+  `get_xmpp()` / `_legacy_to_xmpp()` and by `_xmpp_msg_id_to_legacy()`
+  with `origin=False` (the default). Used for **reactions**: both
+  `part.react()` (incoming, via `_legacy_to_xmpp()`) and the dispatcher's
+  `on_reactions()` (outgoing, via `_xmpp_msg_id_to_legacy()`) query this
+  table.
+
+For **incoming messages** (other people's messages), `GroupMessages` is
+never populated (slidge only populates it for user-sent messages via the
+dispatcher). `_legacy_to_xmpp()` falls back to the River `message_id`
+itself, which works because slidge's `_set_msg_id()` sets the
+`stanza_id` element to the `legacy_msg_id` on incoming messages, and
+jabber.el stores this as `:server-id`.
+
+For the user's **own messages** (echo-suppressed), `on_message()` returns
+`None`, so the dispatcher skips `id_map` population entirely. ADR-023
+added a manual `set_origin()` call in the echo suppression path for
+edits, but this only writes to `GroupMessagesOrigin` — reactions need
+`GroupMessages`.
+
+Furthermore, jabber.el matches XEP-0444 `to_id` against the message's
+`:server-id`, which is the `stanza_id` element set by `echo()`. Since
+`on_message()` returns `None`, `echo()` generates a random UUID for the
+`stanza_id` (not the `legacy_msg_id`). ADR-023's `set_origin()` call
+stored `msg.get_id()` (the XMPP stanza `id` attribute, e.g.
+`"emacs-msg-..."`), which is what edits need — but reactions need the
+`stanza_id` UUID.
+
+**The fix:** The `echo()` override (§2a of ADR-023, updated for ADR-024)
+now stashes a `(xmpp_id, stanza_id)` tuple instead of just `xmpp_id`:
+
+- `xmpp_id` = `msg.get_id()` (jabber.el's stanza `id`, e.g.
+  `"emacs-msg-..."`) — for `set_origin()` → `GroupMessagesOrigin` (edits).
+- `stanza_id` = return value of `super().echo()` (slidge's UUID for the
+  `stanza_id` element) — for `set_msg()` → `GroupMessages` (reactions).
+
+In the echo suppression path (`stream.py`), we pop the tuple and call
+both:
+
+```python
+xmpp_id, stanza_id = pending.popleft()
+with muc.xmpp.store.session() as orm:
+    muc.xmpp.store.id_map.set_origin(
+        orm, muc.stored.id, str(message_id), xmpp_id,
+    )
+    muc.xmpp.store.id_map.set_msg(
+        orm, muc.stored.id, str(message_id), [stanza_id], True,
+    )
+    orm.commit()
+```
+
+This ensures that:
+
+- **Incoming reactions** on own messages: `_legacy_to_xmpp()` finds
+  the `stanza_id` UUID in `GroupMessages`, returns it as `to_id`,
+  jabber.el matches it against `:server-id` (also the `stanza_id` UUID).
+- **Outgoing reactions** on own messages: the dispatcher's
+  `_xmpp_msg_id_to_legacy()` finds the `stanza_id` UUID in
+  `GroupMessages`, translates it to the River `message_id`, and
+  `on_react()` passes the integer to `riverctl message react`.
+
+Without this fix, outgoing reactions on own messages fail with
+`"Invalid message ID (expected integer)"` (riverctl receives the raw
+UUID instead of the River message_id), and incoming reactions on own
+messages don't render (the `to_id` doesn't match jabber.el's
+`:server-id`).
+
+This was discovered and verified in dispVM testing on 2026-07-23.
+
 ### 2. Outgoing reactions (XMPP → River)
 
 Override `on_react()` on `RiverMUC` (in `__init__.py`):
@@ -266,7 +348,7 @@ async def on_react(self, legacy_msg_id, emojis, thread=None):
     for emoji in emojis:
         proc = await asyncio.create_subprocess_exec(
             RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
-            "message", "react", real_key, legacy_msg_id, emoji,
+            "message", "react", "--", real_key, legacy_msg_id, emoji,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -365,26 +447,64 @@ multi-user reaction system and is not a bug.
   with multiple emojis on a single message. River supports multiple
   distinct emoji reactions per user, so this maps cleanly.
 
-- **Pre-existing history reactions are degraded.** Messages delivered
-  before ADR-021 was deployed have no `id_map` entry. `type:"reaction"`
-  events for those messages will call `react()`, which falls back to
-  using the River `message_id` as the stanza-id. The XMPP client likely
-  won't match it, so the reaction won't render. This is acceptable — it
-  only affects the transition period, same as ADR-023's edit limitation.
+- **Pre-existing history reactions work for other people's messages.**
+  Messages from other users that were delivered before the gateway
+  session started are replayed via `--initial-messages`, which calls
+  `send_text(legacy_msg_id=...)`. slidge's `_set_msg_id()` sets the
+  `stanza_id` element to the River `message_id`, and jabber.el stores
+  this as `:server-id`. When a `type:"reaction"` event arrives,
+  `_legacy_to_xmpp()` falls back to the River `message_id` (no
+  `GroupMessages` entry), which matches `:server-id`. Reactions render
+  correctly (verified in dispVM testing, 2026-07-23).
+
+  For the user's **own** old messages (sent before the current gateway
+  session), `GroupMessages` has no entry (the echo suppression path that
+  populates it did not run for those messages). `_legacy_to_xmpp()`
+  falls back to the River `message_id`, but jabber.el's `:server-id` for
+  own messages is the `stanza_id` UUID from `echo()` (not the River
+  `message_id`), so they don't match. Reactions on own pre-session
+  messages won't render. This is an acceptable edge case that only
+  affects messages sent before the gateway was running with ADR-024.
+
+## Known limitations (observed in dispVM testing, 2026-07-23)
+
+### Outgoing reactions show doubled count (`2👍`) in jabber.el
+
+When the XMPP user reacts to a message from jabber.el, the reaction
+displays as `2👍` instead of `1👍`. This happens because:
+
+1. jabber.el optimistically updates its display when the user toggles a
+   reaction (local sender = the user's own MUC JID).
+2. The gateway calls `riverctl message react`, River emits a
+   `type:"reaction"` echo event, and the gateway bridges it as a
+   XEP-0444 stanza from the **message author's** participant JID (a
+   different JID than the user's).
+
+jabber.el counts two distinct sender JIDs reacting with the same emoji
+→ `2👍`. When the user retracts the reaction (toggles it off), jabber.el
+sends an empty reaction set, the gateway calls `riverctl message unreact`
+for the tracked emoji, River clears the reaction, and the gateway sends
+an empty XEP-0444 stanza that clears all reaction markers. One retract
+is sufficient — the `2👍` is purely cosmetic.
+
+This is the aggregate display limitation described in §3 and the
+Context section. It cannot be fixed without per-reactor identity (which
+riverctl does not expose).
 
 ## References
 
 - Depends on [ADR-021](021-message-identity-via-river-message-id.md)
-  (`id_map` population)
+  (`id_map` population via `send_text(legacy_msg_id=...)`)
 - Depends on [ADR-022](022-replay-dedup-and-echo-suppression-via-id-map-and-author-lookup.md)
   (de-dup logic — `type:"reaction"` branch sits before it)
 - Depends on [ADR-023](023-message-edit-bridging-via-xep-0308.md)
-  (`echo()` override + `set_origin()` populates `id_map` for own
-  messages, enabling `react()` on echo-suppressed messages)
+  (`echo()` override + echo suppression `set_origin()` for own messages.
+  ADR-024 extends the `echo()` override to stash `(xmpp_id, stanza_id)`
+  tuples and adds `set_msg()` alongside `set_origin()` — see §1d.)
 - slidge `LegacyParticipant.react()` —
   `slidge/core/mixins/message_text.py:171`
-- slidge `LegacyParticipant._legacy_to_xmpp()` (queries `id_map` for
-  stanza-id, falls back to `legacy_id`) —
+- slidge `LegacyParticipant._legacy_to_xmpp()` (queries `GroupMessages`
+  via `id_map.get_xmpp()`, falls back to `legacy_id`) —
   `slidge/core/mixins/message_maker.py:106`
 - slidge `LegacyMUC.on_react()` (override target) —
   `slidge/core/mixins/recipient.py:90`
@@ -393,6 +513,16 @@ multi-user reaction system and is not a bug.
 - slidge dispatcher `on_reactions()` (translates XMPP reaction id to
   legacy id via `_xmpp_msg_id_to_legacy()`, calls `on_react()`) —
   `slidge/core/dispatcher/message/message.py:322-373`
+- slidge `id_map.set_origin()` (writes `GroupMessagesOrigin` table) —
+  `slidge/db/store.py:160-169`
+- slidge `id_map.set_msg()` (writes `GroupMessages` table, used by
+  reactions) — `slidge/db/store.py:144-158`
+- slidge `id_map.get_xmpp()` (reads `GroupMessages` table, used by
+  `_legacy_to_xmpp()`) — `slidge/db/store.py:193-201`
+- slidge `LegacyMUC.echo()` (sets `stanza_id` element, returns it) —
+  `slidge/group/room.py:656-676`
+- slidge `_set_msg_id()` (sets `stanza_id` to `legacy_msg_id` on
+  incoming messages) — `slidge/core/mixins/message_maker.py:96-104`
 - riverctl `type:"reaction"` event emission —
   `~/.local/gits/river/cli/src/api.rs:4075-4134`
 - riverctl `output_message()` (carries `reactions` field on
