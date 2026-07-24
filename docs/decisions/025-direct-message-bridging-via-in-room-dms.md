@@ -17,7 +17,7 @@ the `riverctl` subcommand group is `dm`.
 
 ### What riverctl exposes today
 
-`riverctl dm --help` (riverctl at `~/.cargo/bin/riverctl`) shows four
+`riverctl dm --help` (riverctl at `~/.cargo/bin/riverctl`) shows five
 subcommands:
 
 ```
@@ -25,6 +25,15 @@ dm send    <ROOM_ID> <RECIPIENT> <MESSAGE>
            Send a DM to a co-member. Recipient accepts a short MemberId
            prefix (first 8 chars) or full MemberId. Plaintext is
            ECIES-encrypted on send.
+
+dm invite  <CARRIER_ROOM> <RECIPIENT> --room <TARGET_ROOM> [-m <MSG>]
+           Send a room invitation AS a structured DM, so the recipient's
+           River UI renders a clickable "Invitation" card with an Accept
+           button — not inert text. The CLI counterpart of the UI's
+           "Share invite via DM" button (#252) and the send-side
+           counterpart of `dm accept`. Carrier room (where the DM
+           travels) and target room (the room being invited to) must
+           be different. Added in #457 (2026-07-23).
 
 dm list    <ROOM_ID> [--with <PREFIX>] [--limit N] [--since-minutes N]
            List DMs to/from us in a room, decrypted on display.
@@ -46,7 +55,30 @@ dm accept  <ROOM_ID> [--from <SENDER>] [--room <TARGET>] [--nickname N]
            decrypts it and joins the target room.
 ```
 
-Source: `~/.local/gits/river/cli/src/commands/dm.rs`
+Additionally, `riverctl identity whoami [ROOM]` (added in #439,
+2026-07-21) reports our own MemberId for a room — offline, no node
+required. With no room argument, it reports MemberIds for all rooms in
+local storage. The JSON output is:
+
+```json
+{
+  "room": "<base58 room key>",
+  "member_id": "XZH7MX7W",
+  "verifying_key": "<base58>",
+  "nickname": "alice",
+  "is_owner": false,
+  "signing_key_source": "stored"
+}
+```
+
+This was added specifically for bridge authors (freenet/river#438) so a
+gateway can determine its own per-room MemberId without waiting for a
+message to arrive. riverjabber already uses `self_member_id` from
+`room list --format json` for echo suppression (ADR-022); `identity
+whoami` is the dedicated single-room equivalent.
+
+Source: `~/.local/gits/river/cli/src/commands/dm.rs`,
+`~/.local/gits/river/cli/src/commands/identity.rs`
 
 ### Key architectural properties of River DMs
 
@@ -80,9 +112,13 @@ Source: `~/.local/gits/river/cli/src/commands/dm.rs`
    Overflow is silently dropped by the contract. `dm send` checks this
    client-side and surfaces a hard error before sending.
 
-5. **`dm send` returns a `purge_token`, not a message_id.** The JSON
-   output is `{"status":"success","recipient":"...","purge_token":"..."}`
-   (`dm.rs:324-332`). This is the only identifier riverctl gives us at
+5. **`dm send` / `dm invite` return a `purge_token`, not a message_id.**
+   Both commands share a single delivery core (`deliver_dm`,
+   `dm.rs:241-423`) that handles membership pre-flight, per-pair-cap
+   checks, rejoin bundling, local pre-flight `apply_delta` verification,
+   outbound-cache persistence, and JSON output. The JSON output is
+   `{"status":"success","recipient":"...","purge_token":"..."}`
+   (`dm.rs:411-419`). This is the only identifier riverctl gives us at
    send time. Unlike `riverctl message send` (which returns nothing
    useful), `dm send` does return the purge token — which means **echo
    suppression for outgoing DMs is simpler than for public messages**:
@@ -94,12 +130,23 @@ Source: `~/.local/gits/river/cli/src/commands/dm.rs`
    `<sent: ciphertext only>`. This is a riverctl-side cache, not
    something we need to replicate.
 
-7. **`is_invitation` flag.** DMs can carry structured payloads, not just
-   text. Currently the only non-text variant is
+7. **Invitation DMs are bidirectional.** DMs can carry structured
+   payloads, not just text. Currently the only non-text variant is
    `DirectMessageBody::Invite` — a room invitation embedded in a DM
    (`dm_body.rs:77-90`). The `dm list` JSON output includes
-   `is_invitation: true` for these. `dm accept` is the CLI counterpart
-   to the UI's "Accept" button on an invitation card.
+   `is_invitation: true` for these, and the `body` renders as
+   `[Invitation to room <prefix>…]` with an optional personal message.
+   Both directions are now supported in riverctl:
+   - **Receiving:** `dm accept` decrypts an invite DM and joins the
+     target room (CLI counterpart of the UI's "Accept" button).
+   - **Sending:** `dm invite` (added #457, 2026-07-23) composes a
+     structured `DirectMessageBody::Invite` DM, byte-identical to what
+     the UI produces. The carrier room (where the DM travels) and the
+     target room (what we're inviting them to) must be different. The
+     invitation is signed with the target room's own stored key (not
+     the carrier sender identity), and the inviter's current membership
+     in the target room is verified against fresh network state before
+     delivery.
 
 ### Current riverjabber state: DMs are structurally blocked
 
@@ -304,10 +351,13 @@ room key characters (base58 includes `-` in some encodings — need to
 check; base58 alphabet is `123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijk
 mnopqrstuvwxyz`, no `-`, no `.`, so both are safe separators).
 
-### 7. Invitation DMs (`dm accept`)
+### 7. Invitation DMs (`dm invite` / `dm accept`)
 
-When `dm list` returns a DM with `is_invitation: true`, it's a room
-invitation embedded in a DM. We should:
+Invitation DMs are now bidirectional in riverctl:
+
+**Receiving (existing):** When `dm list` returns a DM with
+`is_invitation: true`, it's a room invitation embedded in a DM. We
+should:
 
 - **Not** deliver it as a regular text message to the 1:1 chat.
 - Instead, deliver a human-readable notification:
@@ -315,17 +365,32 @@ invitation embedded in a DM. We should:
    "Reply with 'accept' to join, or ignore."`
 - Implement a contact-scoped gateway command (or simple text reply
   handler) that, when the user sends `"accept"` in that 1:1 chat, calls
-  `riverctl dm accept <ROOM_ID> --from <SENDER> --room <TARGET>` and
-  reports the result.
+  `riverctl dm accept <CARRIER_ROOM> --from <SENDER> --room <TARGET>`
+  and reports the result.
 
 This mirrors the River UI's "Accept" button. The existing `CmdJoin`
 gateway command could be extended, but a simpler approach is a
 per-contact state flag (`_pending_invite`) that intercepts the next
 message in that chat.
 
-Alternatively, we can defer invitation-DM bridging to a follow-up ADR
-and simply render them as text notifications without the accept
-capability. This reduces scope for the initial DM implementation.
+**Sending (new, #457):** `riverctl dm invite <CARRIER_ROOM> <RECIPIENT>
+--room <TARGET_ROOM> [-m <MSG>]` sends a structured invitation DM. This
+is relevant to riverjabber if we want the XMPP user to invite a DM
+contact to another room. The user would need to specify:
+
+- Which DM contact (or equivalently, which carrier room + recipient).
+- Which target room to invite them to.
+
+A gateway command (`dm invite <contact_jid> <target_room>`) or a text
+reply in the 1:1 chat could trigger this. However, this adds
+significant scope and is deferred to a follow-up. The initial
+implementation should focus on text DMs only; invitation-DM sending
+from the XMPP side can be added later once the core DM flow is stable.
+
+Alternatively, we can defer all invitation-DM bridging (both send and
+receive) to a follow-up ADR and simply render incoming invitation DMs
+as text notifications without the accept capability. This reduces
+scope for the initial DM implementation.
 
 ### 8. Should we use slidge's gateway commands to manage incoming DM requests?
 
@@ -340,10 +405,12 @@ for:
 - **Initiating a DM:** The XMPP user opens a chat with a contact JID and
   starts typing. No command needed — `on_message()` handles it. But the
   user needs to know the contact JID, which requires knowing the
-  MemberId. A gateway command like `dm <room> <member_id>` could create
-  the contact and return its JID, but this is a UX convenience, not a
-  necessity — incoming DMs auto-create contacts, and the user can reply
-  directly.
+  recipient's MemberId (visible via `riverctl member list <ROOM>`). A
+  gateway command like `dm <room> <member_id>` could create the contact
+  and return its JID, but this is a UX convenience, not a necessity —
+  incoming DMs auto-create contacts, and the user can reply directly.
+  The new `identity whoami` command helps the user discover their *own*
+  MemberId, but the recipient's MemberId still comes from `member list`.
 
 - **Listing DM threads:** A `dm list` gateway command could show
   active DM threads and their contact JIDs. This is useful for
@@ -369,8 +436,9 @@ initiate a DM from the XMPP side.
 
 River's DM system does not currently support edits or reactions — the
 `direct_messages` sub-state has `messages` and `purges` only, no edit
-or reaction mechanisms. `dm send` / `dm list` / `dm purge` are the only
-operations. So we do not need to bridge XEP-0308 or XEP-0444 for DMs.
+or reaction mechanisms. `dm send` / `dm invite` / `dm list` / `dm purge`
+/ `dm accept` are the only operations. So we do not need to bridge
+XEP-0308 or XEP-0444 for DMs.
 
 If River adds DM edits/reactions in the future, the `purge_token`-based
 `legacy_msg_id` mapping (§5) provides the foundation — slidge's
@@ -500,26 +568,54 @@ bridge it to XEP-0424 if the semantics are clarified.
 - **Invitation DM accept flow.** §7 outlines the design; implementation
   deferred until core DM bridging is stable.
 
+- **Invitation DM send flow.** `dm invite` (#457) now makes it possible
+  to send structured invitation DMs from riverctl. Bridging this to XMPP
+  (so the user can invite a DM contact to another room from their XMPP
+  client) is a natural follow-up. Deferred until the core DM flow and
+  the invitation-DM accept flow are both stable.
+
 - **DM purge bridging.** §10 outlines the semantic mismatch; deferred.
 
 - **Gateway commands for DM management.** §8 outlines the candidates;
   deferred until the core flow is validated.
 
+- **`identity whoami` for self-identification.** The new `identity
+  whoami` command (#439) could replace or supplement the
+  `self_member_id` field from `room list --format json` that
+  riverjabber currently uses for echo suppression (ADR-022). Since
+  `whoami` is offline and fast (~8ms, no WebSocket), it could be used
+  for per-room MemberId refresh without a full `room list` round-trip.
+  However, `room list --format json` already provides this value
+  alongside room names, so the practical benefit is marginal unless we
+  add a per-room refresh path that doesn't go through `room list`.
+
 ## References
 
-- riverctl `dm` subcommands —
+- riverctl `dm` subcommands (send, invite, list, purge, accept) —
   `~/.local/gits/river/cli/src/commands/dm.rs`
+- `dm invite` commit: `c9e44e5f` (#457, 2026-07-23) — send-side
+  counterpart of `dm accept`; shares `deliver_dm` core with `dm send`
+- `dm send` documentation commit: `344ef68e` (#455, 2026-07-23) —
+  docs-only, README + cli/README examples
+- riverctl `identity whoami` —
+  `~/.local/gits/river/cli/src/commands/identity.rs`
+- `identity whoami` commit: `6c65bf2f` (#439, 2026-07-21) — reports
+  own MemberId per room (offline), added for bridge authors (#438)
 - River DM state model (ECIES, PurgeToken, per-pair cap) —
   `~/.local/gits/river/common/src/room_state/direct_messages.rs`
-- River DM body encoding (Text, Invite variants) —
+- River DM body encoding (Text, Invite variants, magic-byte + CBOR) —
   `~/.local/gits/river/common/src/room_state/dm_body.rs`
 - `riverctl message stream` (does NOT emit DMs) —
   `~/.local/gits/river/cli/src/api.rs:subscribe_and_stream()` (line 4819),
   `output_message()` (line 4195)
 - `dm list --format json` output shape —
-  `~/.local/gits/river/cli/src/commands/dm.rs:539-567`
-- `dm send` JSON output (returns `purge_token`) —
-  `~/.local/gits/river/cli/src/commands/dm.rs:324-332`
+  `~/.local/gits/river/cli/src/commands/dm.rs:759-787` (JSON branch)
+- `dm send` / `dm invite` JSON output (returns `purge_token`) —
+  `~/.local/gits/river/cli/src/commands/dm.rs:411-419`
+- `deliver_dm` shared delivery core (text + invite DMs) —
+  `~/.local/gits/river/cli/src/commands/dm.rs:241-423`
+- `format_dm_body_for_cli` (invite DM body rendering) —
+  `~/.local/gits/river/cli/src/commands/dm.rs:1392-1408`
 - slidge `LegacyContact` (1:1 chat model, friend request lifecycle) —
   `slidge/contact/contact.py`
 - slidge `LegacyRoster` (contact lookup, `by_legacy_id`, `fill`) —
@@ -535,3 +631,6 @@ bridge it to XEP-0424 if the semantics are clarified.
 - Depends on [ADR-021](021-message-identity-via-river-message-id.md)
   pattern (`legacy_msg_id` → `id_map` → de-dup + MAM), adapted for
   `purge_token` instead of `message_id`
+- Related: [ADR-022](022-replay-dedup-and-echo-suppression-via-id-map-and-author-lookup.md)
+  (echo suppression pattern; `self_member_id` from `room list --format json`
+  is the same value `identity whoami` now reports explicitly)
