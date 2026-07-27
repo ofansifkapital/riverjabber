@@ -32,6 +32,7 @@ decision with its context, rationale, and consequences.
 | [022](022-replay-dedup-and-echo-suppression-via-id-map-and-author-lookup.md) | Replay de-dup and echo suppression via `id_map` and author-lookup | Accepted |
 | [023](023-message-edit-bridging-via-xep-0308.md) | Message edit bridging via XEP-0308 | Accepted |
 | [024](024-emoji-reactions-bridging-via-xep-0444.md) | Emoji reactions bridging via XEP-0444 | Accepted |
+| [026](026-message-send-dash-hardening-via-double-dash.md) | Extract outgoing riverctl wrappers into `riverctl.py` (with `--` hardening for `message send`) | Proposed |
 
 ## Superseded decisions
 
