@@ -6,8 +6,11 @@ spawning subprocesses or importing slidge.
 
 import asyncio
 import json
+import logging
 
 from .settings import CONFIG_DIR, RIVERCTL_PATH
+
+log = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -169,3 +172,109 @@ async def get_own_member_id(owner_key):
         if real_key == owner_key:
             return member_id
     return None
+
+
+# ---------------------------------------------------------------------------
+# Async subprocess wrappers — outgoing write commands (ADR-026)
+# ---------------------------------------------------------------------------
+
+async def send_message(owner_key, text):
+    """Send a new message to a River room via ``riverctl message send``.
+
+    Uses ``--`` so clap treats *text* as a positional value even when
+    it begins with ``-`` (e.g. Markdown bullet lists, option-like
+    strings).  ``--format json`` is placed before ``--`` so clap
+    recognises it as an option, not a post-``--`` positional.
+    """
+    proc = await asyncio.create_subprocess_exec(
+        RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
+        "--format", "json",
+        "message", "send", "--", owner_key, text,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await proc.communicate()
+    if proc.returncode != 0:
+        raise Exception(
+            f"River failed to send: {stderr.decode().strip()}"
+        )
+
+
+async def edit_message(owner_key, message_id, text):
+    """Edit an existing River message via ``riverctl message edit``.
+
+    Uses ``--`` so clap treats negative *message_id* values (e.g.
+    ``-8205672813333549473``) as positionals, not flags.
+    """
+    proc = await asyncio.create_subprocess_exec(
+        RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
+        "--format", "json",
+        "message", "edit", "--", owner_key, str(message_id), text,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await proc.communicate()
+    if proc.returncode != 0:
+        raise Exception(
+            f"River failed to edit: {stderr.decode().strip()}"
+        )
+
+
+async def react_message(owner_key, message_id, emoji):
+    """React to a River message via ``riverctl message react``.
+
+    Returns True on success, False on failure (caller only records
+    the reaction in _our_reactions on success).
+    """
+    proc = await asyncio.create_subprocess_exec(
+        RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
+        "message", "react", "--",
+        owner_key, str(message_id), emoji,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await proc.communicate()
+    if proc.returncode != 0:
+        log.error("Failed to react %s on msg %s: %s",
+                  emoji, message_id, stderr.decode())
+        return False
+    return True
+
+
+async def unreact_message(owner_key, message_id, emoji):
+    """Remove a reaction from a River message via ``riverctl message unreact``.
+
+    Returns True on success, False on failure.
+    """
+    proc = await asyncio.create_subprocess_exec(
+        RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
+        "message", "unreact", "--",
+        owner_key, str(message_id), emoji,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await proc.communicate()
+    if proc.returncode != 0:
+        log.error("Failed to unreact %s on msg %s: %s",
+                  emoji, message_id, stderr.decode())
+        return False
+    return True
+
+
+async def leave_room(owner_key):
+    """Leave a River room via ``riverctl room leave``.
+
+    Returns True on success, False on failure.
+    """
+    proc = await asyncio.create_subprocess_exec(
+        RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
+        "room", "leave", owner_key,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await proc.communicate()
+    if proc.returncode != 0:
+        log.error("Failed to leave room %s: %s",
+                  owner_key, stderr.decode())
+        return False
+    return True

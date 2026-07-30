@@ -22,7 +22,6 @@ from slidge.group import LegacyMUC, LegacyParticipant
 from slidge.group.bookmarks import LegacyBookmarks
 from slixmpp.exceptions import XMPPError
 
-from .settings import CONFIG_DIR, RIVERCTL_PATH
 from .riverctl import (
     _riverctl_room_list,
     get_real_owner_key,
@@ -32,6 +31,11 @@ from .riverctl import (
     _apply_reply_to,
     _parse_stream_event,
     _parse_owner_key_from_invite_output,
+    send_message,
+    edit_message,
+    react_message,
+    unreact_message,
+    leave_room,
 )
 from .stream import handle_stream
 from .commands import CmdJoin, CmdRooms
@@ -169,17 +173,8 @@ class RiverMUC(LegacyMUC):
         real_key = await get_real_owner_key(legacy_id)
         log.info("on_leave: leaving room %s (real_key=%s)", legacy_id, real_key)
 
-        # Leave the River room
-        proc = await asyncio.create_subprocess_exec(
-            RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
-            "room", "leave", real_key,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await proc.communicate()
-        if proc.returncode != 0:
-            log.error(f"Failed to leave room {real_key}: {stderr.decode()}")
-        else:
+        # Leave the River room (ADR-026: delegates to riverctl.py wrapper)
+        if await leave_room(real_key):
             log.info("Successfully left room %s via riverctl", real_key)
 
         # Cancel the stream task and kill the subprocess for this room.
@@ -313,38 +308,13 @@ class RiverMUC(LegacyMUC):
                 "Bridging outgoing edit: riverctl message edit %s %s",
                 real_key, replace_id,
             )
-            # Use -- so clap treats negative message_ids (e.g.
-            # -8205672813333549473) as positional values, not flags.
-            # --format json must come before -- or clap treats it as
-            # a positional too.
-            proc = await asyncio.create_subprocess_exec(
-                RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
-                "--format", "json",
-                "message", "edit", "--", real_key, replace_id, text,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
-            )
-            stdout, stderr = await proc.communicate()
-
-            if proc.returncode != 0:
-                log.error(f"Failed to edit message: {stderr.decode()}")
-                raise Exception(
-                    f"River failed to edit: {stderr.decode().strip()}"
-                )
+            # ADR-026: delegates to riverctl.py wrapper (-- baked in).
+            await edit_message(real_key, replace_id, text)
             return
 
-        # Normal new-message path
-        proc = await asyncio.create_subprocess_exec(
-            RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
-            "message", "send", real_key, text, "--format", "json",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await proc.communicate()
-
-        if proc.returncode != 0:
-            log.error(f"Failed to send message: {stderr.decode()}")
-            raise Exception(f"River failed to send: {stderr.decode().strip()}")
+        # Normal new-message path (ADR-026: delegates to riverctl.py
+        # wrapper, -- baked in so dash-prefixed messages work).
+        await send_message(real_key, text)
 
     async def on_react(self, legacy_msg_id, emojis, thread=None):
         """Outgoing: XMPP client → River reaction via riverctl.
@@ -374,22 +344,8 @@ class RiverMUC(LegacyMUC):
             our = self.session._our_reactions.get(legacy_id, {})
             our_set = our.get(legacy_msg_id, set())
             for emoji in emojis:
-                # Use -- so clap treats negative message_ids as
-                # positional values, not flags (same as ADR-023 edits).
-                proc = await asyncio.create_subprocess_exec(
-                    RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
-                    "message", "react", "--",
-                    real_key, legacy_msg_id, emoji,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                )
-                _, stderr = await proc.communicate()
-                if proc.returncode != 0:
-                    log.error(
-                        "Failed to react %s on msg %s: %s",
-                        emoji, legacy_msg_id, stderr.decode(),
-                    )
-                else:
+                # ADR-026: delegates to riverctl.py wrapper (-- baked in).
+                if await react_message(real_key, legacy_msg_id, emoji):
                     our_set.add(emoji)
                     log.info(
                         "Reacted %s on message_id=%s via riverctl",
@@ -410,20 +366,8 @@ class RiverMUC(LegacyMUC):
                 )
                 return
             for emoji in our_set:
-                proc = await asyncio.create_subprocess_exec(
-                    RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
-                    "message", "unreact", "--",
-                    real_key, legacy_msg_id, emoji,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                )
-                _, stderr = await proc.communicate()
-                if proc.returncode != 0:
-                    log.error(
-                        "Failed to unreact %s on msg %s: %s",
-                        emoji, legacy_msg_id, stderr.decode(),
-                    )
-                else:
+                # ADR-026: delegates to riverctl.py wrapper (-- baked in).
+                if await unreact_message(real_key, legacy_msg_id, emoji):
                     log.info(
                         "Unreacted %s on message_id=%s via riverctl",
                         emoji, legacy_msg_id,
