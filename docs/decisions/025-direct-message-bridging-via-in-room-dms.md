@@ -301,6 +301,25 @@ This mirrors the existing MUC workflow: the user runs `rooms` to
 discover joined rooms, then manually joins them. For DMs, the user runs
 `check-dms` to discover new DMs, then manually opens the contact chat.
 
+**DMs from new (not-yet-added) contacts wait indefinitely.** The DMs
+live in the room contract's `direct_messages` sub-state, which is part
+of the room state every member syncs. They do not expire and are not
+affected by whether the user has "read" them or added the contact to
+their roster. A new contact's DMs can sit unchecked for weeks or months
+with no loss — when the user eventually runs `check-dms`, they will
+still appear as new (their `purge_token` won't be in
+`_seen_dm_tokens`). When the user adds the contact and opens the chat,
+the DMs are delivered.
+
+The one caveat is the **per-pair cap of 100 DMs**
+(`MAX_DM_MESSAGES_PER_PAIR`, see Context §4). If a counterparty sends
+more than 100 DMs before the user checks, the oldest messages in that
+`(sender, recipient)` pair are silently dropped by the contract. So if
+someone sends 150 DMs over two months, only the most recent 100 would
+be visible when the user finally checks. This is a River protocol
+limitation, not a riverjabber one — the same would happen on the River
+web UI if the DM thread were never opened.
+
 **`check-dms` flow:**
 
 1. User sends `check-dms` to the gateway (`riverjabber.localhost`).
