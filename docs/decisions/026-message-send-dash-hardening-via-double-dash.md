@@ -4,7 +4,10 @@ Date: 2026-07-27
 
 ## Status
 
-Proposed
+Accepted — verified on dispVM 2026-07-30.  All 7 verification-plan
+points passed: dash-prefixed messages (`- pass-tomb :: ...`), double-dash
+messages (`--foo bar`), normal send, emoji reactions (add + remove),
+message edit, and room leave.  See commit history for implementation.
 
 ## Context
 
