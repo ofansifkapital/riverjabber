@@ -15,7 +15,7 @@ import asyncio
 import json
 import logging
 
-from .settings import CONFIG_DIR, RIVERCTL_PATH
+from .settings import CONFIG_DIR, RIVERCTL_PATH, INITIAL_MESSAGES
 from .riverctl import get_real_owner_key, get_own_member_id, _parse_stream_event
 
 log = logging.getLogger(__name__)
@@ -84,7 +84,7 @@ async def handle_stream(muc):
             RIVERCTL_PATH, "--config-dir", CONFIG_DIR,
             "message", "stream", real_key,
             "--subscribe", "--format", "json",
-            "--initial-messages", "500",
+            "--initial-messages", str(INITIAL_MESSAGES),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL
         )
