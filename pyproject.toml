@@ -11,3 +11,6 @@ dependencies = ["slidge==0.4.1"]
 
 [project.optional-dependencies]
 test = ["pytest"]
+
+[tool.setuptools]
+packages = ["riverjabber"]
