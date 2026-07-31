@@ -107,10 +107,21 @@ Source: `~/.local/gits/river/cli/src/commands/dm.rs`,
    JSON output carries `purge_token` on every message — this is the
    closest thing to a stable message identifier for DMs.
 
-4. **Per-pair cap of 100 DMs.** `MAX_DM_MESSAGES_PER_PAIR = 100`
-   (`direct_messages.rs:131`). Per ordered `(sender, recipient)` pair.
-   Overflow is silently dropped by the contract. `dm send` checks this
-   client-side and surfaces a hard error before sending.
+4. **Per-pair cap of 100 DMs + global cap of 300.**
+   `MAX_DM_MESSAGES_PER_PAIR = 100` (`direct_messages.rs:131`). Per
+   ordered `(sender, recipient)` pair. Overflow is silently dropped by
+   the contract. `dm send` checks this client-side and surfaces a hard
+   error before sending.
+
+   Additionally, as of #524 (2026-07-27), a global
+   `max_direct_messages` cap (default 300) bounds the total number of
+   DMs across all pairs in a room. The trim keeps the newest DMs by
+   `(timestamp, signature)`. This means a room with many active DM
+   threads can have older DMs evicted across all pairs, not just within
+   a single pair. This cap is **interim** — the intended long-term fix
+   is moving DMs out of the room contract into per-member contracts.
+   The cap already deleted history on rollout (rooms with >300 DMs lost
+   the oldest ones when deployed).
 
 5. **`dm send` / `dm invite` return a `purge_token`, not a message_id.**
    Both commands share a single delivery core (`deliver_dm`,
@@ -118,20 +129,25 @@ Source: `~/.local/gits/river/cli/src/commands/dm.rs`,
    checks, rejoin bundling, local pre-flight `apply_delta` verification,
    outbound-cache persistence, and JSON output. The JSON output is
    `{"status":"success","recipient":"...","purge_token":"..."}`
-   (`dm.rs:411-419`). This is the only identifier riverctl gives us at
-   send time. Unlike `riverctl message send` (which returns
-   `{"status":"success","message":"sent"}` — nothing useful), `dm send`
-   does return the purge token — which means **echo suppression for
-   outgoing DMs is simpler than for public messages**: we know the
-   identifier at send time.
+   `dm.rs:411-419`). This is the only identifier riverctl gives us at
+   send time. Unlike `riverctl message send` (which historically returned
+   only `{"status":"success","message":"sent"}` — nothing useful), `dm
+   send` has always returned the purge token — which means **echo
+   suppression for outgoing DMs is simpler than for public messages**:
+   we know the identifier at send time.
 
-   Note: `riverctl message send` cannot return the `message_id` because
-   the message_id is assigned by the contract during `apply_delta`
-   (server-side), not computed client-side. The `purge_token`, by
-   contrast, is derived from the sender's signature (BLAKE3 hash), which
-   the client computes locally *before* sending. This is why the DM path
-   gets the identifier at send time but the public message path does
-   not.
+   Note: as of riverctl 0.2.9 (#574, 2026-07-30), `message send` now
+   also returns `message_id` in its JSON output. The public-message
+   echo suppression in ADR-022 was designed before this was available;
+   simplifying it is a future task.
+
+   Note: `riverctl message send` historically could not return the
+   `message_id` because it was dropped in the CLI output, even though
+   `ApiClient::send_message` already computed it internally. This was
+   fixed in #574 (2026-07-30). The `purge_token` for DMs, by contrast,
+   is derived from the sender's Ed25519 signature (BLAKE3 hash), which
+   the client computes locally before sending — so it was always
+   available from `dm send`.
 
 6. **Outbound DMs are cached locally.** riverctl persists plaintext of
    sent DMs in a local `outbound_dms` store (`dm.rs:1044-1071`) so
@@ -311,14 +327,15 @@ still appear as new (their `purge_token` won't be in
 `_seen_dm_tokens`). When the user adds the contact and opens the chat,
 the DMs are delivered.
 
-The one caveat is the **per-pair cap of 100 DMs**
-(`MAX_DM_MESSAGES_PER_PAIR`, see Context §4). If a counterparty sends
-more than 100 DMs before the user checks, the oldest messages in that
-`(sender, recipient)` pair are silently dropped by the contract. So if
-someone sends 150 DMs over two months, only the most recent 100 would
-be visible when the user finally checks. This is a River protocol
-limitation, not a riverjabber one — the same would happen on the River
-web UI if the DM thread were never opened.
+The caveats are the **per-pair cap of 100 DMs** and the **global cap of
+300 DMs** across all pairs in a room (see Context §4). If a counterparty
+sends more than 100 DMs before the user checks, the oldest messages in
+that `(sender, recipient)` pair are silently dropped by the contract.
+If the room has many active DM threads and the global total exceeds 300,
+the oldest DMs across all pairs are evicted. So if someone sends 150 DMs
+over two months, only the most recent 100 would be visible when the user
+finally checks. These are River protocol limitations, not riverjabber
+ones — the same would happen on the River web UI.
 
 **`check-dms` flow:**
 
@@ -419,16 +436,14 @@ For slidge's `id_map`: we pass `legacy_msg_id=purge_token` to
 `on_message()` should return the `purge_token` (extracted from `dm send`
 output) so the dispatcher populates `id_map` from the XMPP side too.
 
-**Why can't we use this simpler approach for public messages too?**
-Because `riverctl message send` does not return the `message_id` — the
-message_id is assigned by the contract during `apply_delta` (server-side
-processing), not computed client-side. The `purge_token`, by contrast,
-is derived from the sender's Ed25519 signature (BLAKE3 hash), which the
-client computes locally before sending. This is an upstream limitation
-in riverctl/River, not something riverjabber can fix. A future upstream
-improvement could have `riverctl message send --format json` return the
-message_id (or a predictable hash), which would allow simplifying the
-public-message echo suppression in ADR-022.
+Note: as of riverctl 0.2.9 (#574, 2026-07-30), `riverctl message send
+--format json` now also returns the `message_id` at send time. This
+narrowed the gap between the DM and public-message paths, but the DM
+approach remains cleaner because the `purge_token` was always available
+from `dm send` (even before #574), while the public-message echo
+suppression in ADR-022 was designed when `message send` returned nothing.
+Simplifying ADR-022 to use the new `message_id` return is a future
+refactoring task.
 
 ### 6. Re-enabling LegacyContact without reintroducing ADR-015's bug
 
@@ -689,13 +704,15 @@ context makes it clear which room each contact corresponds to.
   for DMs yet. This would be the highest-impact upstream contribution
   for DM bridging.
 
-- **Upstream: `message send` returning `message_id`.** If
-  `riverctl message send --format json` returned the `message_id` (or a
-  predictable hash), the public-message echo suppression in ADR-022
-  could be simplified to match the DM approach (stash at send time, no
-  author-lookup race window). This is an upstream limitation — the
-  message_id is assigned by the contract during `apply_delta`, not
-  computed client-side.
+- **Upstream: `message send` returning `message_id` — IMPLEMENTED.** As
+  of riverctl 0.2.9 (#574, 2026-07-30), `riverctl message send --format
+  json` now returns `{"status":"success","message":"sent","message_id":
+  "..."}`. This was the upstream improvement noted in earlier drafts of
+  this ADR. It means the public-message echo suppression in ADR-022
+  could potentially be simplified to stash the `message_id` at send time
+  (like the DM approach with `purge_token`), eliminating the
+  author-lookup race window and `_pending_xmpp_ids` deque. That
+  refactoring is a separate task from this ADR.
 
 - **Invitation DM accept flow.** §7 outlines the design; implementation
   deferred until core DM bridging is stable.
@@ -741,8 +758,21 @@ context makes it clear which room each contact corresponds to.
 - `riverctl message stream` (does NOT emit DMs) —
   `~/.local/gits/river/cli/src/api.rs:subscribe_and_stream()` (line 4819),
   `output_message()` (line 4195)
-- `riverctl message send` JSON output (returns no message_id) —
-  `~/.local/gits/river/cli/src/commands/message.rs:170`
+- `riverctl message send` JSON output (now returns `message_id` as of
+  riverctl 0.2.9) —
+  `~/.local/gits/river/cli/src/commands/message.rs:170-177`,
+  commit `2a37974e` (#574, 2026-07-30)
+- `riverctl message reply` JSON output (now returns `message_id` as of
+  riverctl 0.2.8) — commit `9e663e3a` (#568, 2026-07-30)
+- Reaction `reactors` field (who reacted, not just count) —
+  commit `2a37974e` (#574, 2026-07-30), additive to `message list` and
+  stream `type:"reaction"` events
+- Global DM cap (`max_direct_messages`, default 300) —
+  commit `c1006ce6` (#524, 2026-07-27),
+  `~/.local/gits/river/common/src/room_state/configuration.rs`,
+  `~/.local/gits/river/common/src/room_state/direct_messages.rs`
+- DM archive fix (stop sync churn from destroying DM archives) —
+  commit `865c044f` (#529, 2026-07-28)
 - `dm list --format json` output shape —
   `~/.local/gits/river/cli/src/commands/dm.rs:759-787` (JSON branch)
 - `dm send` / `dm invite` JSON output (returns `purge_token`) —
