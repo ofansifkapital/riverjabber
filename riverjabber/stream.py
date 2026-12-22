@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from subprocess import PIPE
 
 from .riverctl import command
-from .settings import INITIAL_MESSAGES, RECONNECT_DELAY
+from .settings import CATCH_UP_DELAY, INITIAL_MESSAGES, RECONNECT_DELAY
 
 log = logging.getLogger(__name__)
 
@@ -29,38 +29,53 @@ async def read_stream(session, room_id, key):
         *command(session.user_jid.bare, "message", "stream", "--subscribe",
                  "--initial-messages", str(INITIAL_MESSAGES), "--", key),
         stdout=PIPE, limit=2**24)  # room for very long messages
+    catching_up = asyncio.create_task(catch_up(session, room_id))
     try:
         async for line in process.stdout:
-            await handle(session, room_id, line)
+            async with session.room_lock(room_id):
+                deliver(session, room_id, line)
         log.warning("riverctl stopped with status %s, room %s", await process.wait(), key)
     finally:
+        catching_up.cancel()
         if process.returncode is None:
             process.kill()
 
 
-async def handle(session, room_id, line):
+async def catch_up(session, room_id):
+    """Look for messages sent while riverctl was subscribing to the room.
+
+    Its stream shows them only with the next change in the room, or after 5 minutes.
+    """
+    await asyncio.sleep(CATCH_UP_DELAY)
+    room = session.rooms.get(room_id)
     try:
-        event = json.loads(line)
-        async with session.room_lock(room_id):
-            # A room object does not notice who enters later, so get a new one.
-            deliver(session.rooms.get(room_id), event)
+        async with room.sending():
+            for message in await room.newest_messages():
+                deliver(session, room_id, json.dumps({"type": "message", **message}))
+    except Exception:
+        log.exception("Cannot look for missed messages in room %s", room.key)
+
+
+def deliver(session, room_id, line):
+    try:
+        # A room object does not notice who enters later, so get a new one.
+        show(session.rooms.get(room_id), json.loads(line))
     except Exception:
         # The next start of the stream tries this message again.
         log.exception("Skipped an event: %s", line)
 
 
-def deliver(room, event):
+def show(room, event):
     kind, message_id = event["type"], event.get("message_id")
     if kind not in ("message", "edit", "reaction"):
         return
-    if kind == "message" and room.has_message(message_id):
-        return  # the echo of our own message, or a replay
-
-    person = room.person(event["author"], event["nickname"])
     if kind == "reaction":
-        person.react(message_id, event["reactions"])
+        room.person(event["author"], event["nickname"]).react(message_id, event["reactions"])
         return
 
+    if kind == "message" and room.has_message(message_id):
+        return  # the echo of our own message, or a replay
+    person = room.person(event["author"], event["nickname"])
     text = event["content"]
     if event["reply_to"]:
         text = f"> {event['reply_to']['preview']}\n\n{text}"

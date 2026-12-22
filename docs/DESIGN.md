@@ -66,6 +66,8 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Clients catch up by arrival, not by time.** River can deliver an old message
   late (tested). Slidge would skip it if the client already had a newer one, so we
   read its archive in another order.
+- **A stream can miss a message while it starts**, and show it minutes later (read
+  in the source). So look once with `message list`, a few seconds after the start.
 - **Replay only what the client is missing.** A River room keeps its newest 100
   messages unless its owner sets another limit, so a long outage can lose some.
   Accepted.

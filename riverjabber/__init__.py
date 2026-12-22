@@ -12,7 +12,7 @@ from slixmpp.exceptions import XMPPError
 from .archive import Archive
 from .commands import InviteAccept, RoomList
 from .riverctl import RiverError, riverctl
-from .settings import RECONNECT_DELAY, SEND_TIMEOUT
+from .settings import INITIAL_MESSAGES, RECONNECT_DELAY, SEND_TIMEOUT
 from .stream import follow
 
 log = logging.getLogger(__name__)
@@ -73,6 +73,10 @@ class RiverRoom(LegacyRoom[LegacyParticipant]):
     async def message(self, command, *arguments):
         """Run one of the `riverctl message` commands in this room."""
         return await self._session.riverctl("message", command, "--", self.key, *arguments)
+
+    async def newest_messages(self):
+        return await self._session.riverctl(
+            "message", "list", "--limit", str(INITIAL_MESSAGES), "--", self.key)
 
     async def on_message(self, message):
         links = [attachment.url for attachment in message.attachments]
