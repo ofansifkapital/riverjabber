@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""Check riverjabber on the real chain: join a room, send, and receive.
+
+    SLIDGE_ENVIRONMENT/bin/python lab/lab.py [--keep]
+
+Freenet must be running. Everything else is private to one run: a Prosody, a
+jabber.el, a gateway, two new River identities (alice in XMPP, bob in River) and
+a new River room. --keep leaves it all running until you press Enter.
+"""
+
+import argparse
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+RIVERCTL = os.environ.get("RIVERCTL_PATH", str(Path.home() / ".cargo/bin/riverctl"))
+SLIDGE = Path(sys.executable).parent / "slidge"
+GATEWAY = "river.localhost"
+
+START_FREENET = """\
+Freenet is not running. Start it with:
+systemd-run --user --unit=freenet-dev -p MemoryHigh=2500M -p MemoryMax=3G \\
+    ~/.cargo/bin/freenet network --telemetry-enabled=false \\
+    --disable-auto-update --max-hosting-disk 2147483648"""
+
+PROSODY = """\
+data_path = "{home}/prosody"
+log = {{ info = "*console" }}
+modules_enabled = {{ "roster", "saslauth", "disco" }}
+modules_disabled = {{ "s2s", "tls" }}
+authentication = "internal_plain"
+c2s_require_encryption = false
+allow_unencrypted_plain_auth = true
+interfaces = {{ "127.0.0.1" }}
+component_interfaces = {{ "127.0.0.1" }}
+c2s_ports = {{ {client_port} }}
+c2s_direct_tls_ports = {{}}
+component_ports = {{ {gateway_port} }}
+VirtualHost "localhost"
+Component "{gateway}"
+    component_secret = "lab"
+"""
+
+
+class Failed(Exception):
+    pass
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def is_open(port):
+    with socket.socket() as s:
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def step(text):
+    print(f"ok    {text}", flush=True)
+
+
+class Lab:
+    def __init__(self):
+        # A short path: Emacs puts its socket here, and those have a length limit.
+        self.home = Path(tempfile.mkdtemp(prefix="rjlab-"))
+        self.processes = {}
+        self.client_port = free_port()
+        self.gateway_port = free_port()
+        # Nothing from the user's own environment, so nothing of theirs is found.
+        self.env = {
+            "PATH": os.environ["PATH"],
+            "LANG": "C.UTF-8",
+            "HOME": str(self.home),
+            "LAB_PORT": str(self.client_port),
+            "PYTHONPATH": str(REPO),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "RIVERCTL_PATH": RIVERCTL,
+            "RIVERCTL_NO_VERSION_CHECK": "1",
+        }
+
+    def start(self, name, *command):
+        with open(self.home / f"{name}.log", "ab") as log:
+            process = subprocess.Popen(
+                command, env=self.env, cwd=self.home, stdin=subprocess.DEVNULL,
+                stdout=log, stderr=log, start_new_session=True,
+            )
+        self.processes[name] = process
+
+    def stop(self, name):
+        process = self.processes.pop(name)
+        process.terminate()
+        try:
+            process.wait(5)
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            os.killpg(process.pid, signal.SIGKILL)  # and any riverctl it left
+        except ProcessLookupError:
+            pass
+        process.wait()
+
+    def stop_all(self):
+        # Prosody goes last: without it, the gateway hangs while stopping.
+        for name in reversed(list(self.processes)):
+            self.stop(name)
+
+    def wait_for(self, problem, check, timeout=15):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            for name, process in self.processes.items():
+                if process.poll() is not None:
+                    raise Failed(f"{name} stopped by itself, see {name}.log")
+            if check():
+                return
+            time.sleep(0.2)
+        raise Failed(f"{problem} (waited {timeout} seconds)")
+
+    def run(self, *command):
+        done = subprocess.run(
+            command, env=self.env, capture_output=True, text=True, timeout=20
+        )
+        if done.returncode:
+            raise Failed(f"{Path(command[0]).name}: {done.stderr.strip()}")
+        return done.stdout
+
+    def bob(self, *arguments):
+        out = self.run(RIVERCTL, "-f", "json", "--config-dir", f"{self.home}/bob", *arguments)
+        return json.loads(out)
+
+    def emacs(self, function, *arguments):
+        call = " ".join([function, *(json.dumps(a, ensure_ascii=False) for a in arguments)])
+        return self.run(
+            "emacsclient", "-s", f"{self.home}/emacs.sock", "--eval", f"({call})"
+        ).strip()
+
+    def start_gateway(self):
+        self.start(
+            "gateway", str(SLIDGE), "--legacy-module", "riverjabber",
+            "--jid", GATEWAY, "--secret", "lab",
+            "--server", "127.0.0.1", "--port", str(self.gateway_port),
+            "--home-dir", f"{self.home}/slidge", "--user-jid-validator", ".*@localhost",
+        )
+
+    def set_up(self):
+        config = self.home / "prosody.cfg.lua"
+        config.write_text(PROSODY.format(
+            home=self.home, gateway=GATEWAY,
+            client_port=self.client_port, gateway_port=self.gateway_port,
+        ))
+        accounts = self.home / "prosody/localhost/accounts"
+        accounts.mkdir(parents=True)
+        (accounts / "alice.dat").write_text('return { password = "lab" }')
+        self.start("prosody", "prosody", "--config", str(config), "-F")
+        self.wait_for("Prosody did not start",
+                      lambda: is_open(self.client_port) and is_open(self.gateway_port))
+
+        self.start_gateway()
+        self.start("emacs", "emacs", "-Q", f"--fg-daemon={self.home}/emacs.sock",
+                   "-l", str(REPO / "lab/client.el"))
+        self.wait_for("Emacs did not start", (self.home / "emacs.sock").exists)
+        self.emacs("jabber-connect-all")
+        self.wait_for("jabber.el did not connect", lambda: self.emacs("lab-connected-p") == "t")
+
+        def register():
+            self.emacs("lab-register", GATEWAY)
+            time.sleep(1)
+            return self.emacs("lab-registered-p") == "t"
+
+        self.wait_for("the gateway did not accept alice", register)
+        step("set up: Prosody, gateway and jabber.el are connected")
+
+    def check(self):
+        room_key = self.bob("room", "create", "--name", "riverjabber lab",
+                            "--nickname", "bob")["owner_key"]
+        room = f"{room_key.lower()}@{GATEWAY}"
+        code = self.bob("invite", "create", room_key)["invitation_code"]
+
+        self.emacs("lab-say", GATEWAY, f"join {code}")
+        try:
+            self.wait_for("the gateway did not accept the invitation",
+                          lambda: room_key.lower() in self.emacs("lab-last-reply", GATEWAY))
+        except Failed as error:
+            raise Failed(f"{error}. It said: {self.emacs('lab-last-reply', GATEWAY)}")
+        self.join(room)
+        step("join: alice accepted an invitation and entered the room")
+
+        from_bob, from_alice = "Hello from bob ✓", "Hello from alice ✓"
+        self.receive(room_key, room, from_bob)
+        step("receive: bob's message reached jabber.el")
+
+        def in_river(text):
+            return [m for m in self.bob("message", "list", room_key) if m["content"] == text]
+
+        self.emacs("lab-send", room, from_alice)
+        self.wait_for("alice's message did not reach River", lambda: in_river(from_alice))
+        step("send: alice's message reached River")
+
+        time.sleep(5)  # an unwanted second copy would come a little later
+        bob = f"bob.{in_river(from_bob)[0]['author']}"
+        counts = {
+            "bob's message on screen": self.emacs("lab-shown", room, from_bob),
+            f"in the history from {bob}": self.emacs("lab-stored", room, from_bob, bob),
+            "alice's message on screen": self.emacs("lab-shown", room, from_alice),
+            "in the history from alice": self.emacs("lab-stored", room, from_alice, "alice%"),
+            "in River": str(len(in_river(from_alice))),
+        }
+        wrong = [f"{what}: {n} times" for what, n in counts.items() if n != "1"]
+        if wrong:
+            raise Failed("expected each message once; " + "; ".join(wrong))
+        step("each message is there exactly once, under the right name")
+
+        self.receive(room_key, room, "Still there?")
+        step("receive: still works after a pause")
+
+        self.emacs("lab-leave", room)
+        self.stop("gateway")
+        self.start_gateway()
+        self.join(room)
+        self.receive(room_key, room, "Back again?")
+        step("receive: still works after a gateway restart")
+
+    def join(self, room):
+        def joined():
+            if self.emacs("lab-joined", room) != "t":
+                self.emacs("lab-join", room, "alice")
+                time.sleep(1)
+            return self.emacs("lab-joined", room) == "t"
+
+        self.wait_for("alice could not enter the room", joined)
+
+    def receive(self, room_key, room, text):
+        self.bob("message", "send", room_key, text)
+        self.wait_for(f"bob's message {text!r} did not reach jabber.el",
+                      lambda: self.emacs("lab-shown", room, text) != "0")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--keep", action="store_true",
+                        help="leave the lab running until you press Enter")
+    keep = parser.parse_args().keep
+
+    if not is_open(7509):
+        sys.exit(START_FREENET)
+    if not SLIDGE.exists():
+        sys.exit(f"No Slidge next to {sys.executable}. Use a Slidge environment's Python.")
+
+    # Closing the terminal sends SIGHUP.
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda *_: sys.exit(1))
+    lab = Lab()
+    passed = False
+    try:
+        try:
+            lab.set_up()
+            lab.check()
+            passed = True
+        except (Failed, subprocess.TimeoutExpired) as error:
+            print(f"FAIL  {error}")
+        if keep:
+            input(f"emacsclient -s {lab.home}/emacs.sock -c\nPress Enter to stop. ")
+    finally:
+        # A second signal must not cut the clean-up short.
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            signal.signal(sig, signal.SIG_IGN)
+        lab.stop_all()
+        if passed:
+            shutil.rmtree(lab.home)
+        else:
+            print(f"Logs: {lab.home}")
+    sys.exit(not passed)
+
+
+if __name__ == "__main__":
+    main()
