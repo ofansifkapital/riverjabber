@@ -4,8 +4,8 @@
     SLIDGE_ENVIRONMENT/bin/python lab/lab.py [--keep]
 
 Freenet must be running. Everything else is private to one run: a Prosody, a
-jabber.el, a gateway, two new River identities (alice in XMPP, bob in River) and
-a new River room. --keep leaves it all running until you press Enter.
+jabber.el, a gateway, three new River identities (alice and dave in XMPP, bob in
+River) and a new River room. --keep leaves it all running until you press Enter.
 """
 
 import argparse
@@ -159,7 +159,8 @@ class Lab:
         ))
         accounts = self.home / "prosody/localhost/accounts"
         accounts.mkdir(parents=True)
-        (accounts / "alice.dat").write_text('return { password = "lab" }')
+        for name in ("alice", "dave"):
+            (accounts / f"{name}.dat").write_text('return { password = "lab" }')
         self.start("prosody", "prosody", "--config", str(config), "-F")
         self.wait_for("Prosody did not start",
                       lambda: is_open(self.client_port) and is_open(self.gateway_port))
@@ -169,29 +170,27 @@ class Lab:
                    "-l", str(REPO / "lab/client.el"))
         self.wait_for("Emacs did not start", (self.home / "emacs.sock").exists)
         self.emacs("jabber-connect-all")
-        self.wait_for("jabber.el did not connect", lambda: self.emacs("lab-connected-p") == "t")
+        for name in ("dave", "alice"):
+            self.register(name)
+        step("set up: Prosody, gateway and jabber.el are connected")
 
-        def register():
+    def register(self, name):
+        self.emacs("lab-use", name)
+        self.wait_for(f"jabber.el did not connect as {name}",
+                      lambda: self.emacs("lab-connected-p") == "t")
+
+        def registered():
             self.emacs("lab-register", GATEWAY)
             time.sleep(1)
             return self.emacs("lab-registered-p") == "t"
 
-        self.wait_for("the gateway did not accept alice", register)
-        step("set up: Prosody, gateway and jabber.el are connected")
+        self.wait_for(f"the gateway did not accept {name}", registered)
 
     def check(self):
         room_key = self.bob("room", "create", "--name", "riverjabber lab",
                             "--nickname", "bob")["owner_key"]
         room = f"{room_key.lower()}@{GATEWAY}"
-        code = self.bob("invite", "create", room_key)["invitation_code"]
-
-        self.emacs("lab-say", GATEWAY, f"invite-accept {code}")
-        try:
-            self.wait_for("the gateway did not accept the invitation",
-                          lambda: room_key.lower() in self.emacs("lab-last-reply", GATEWAY))
-        except Failed as error:
-            raise Failed(f"{error}. It said: {self.emacs('lab-last-reply', GATEWAY)}")
-        self.join(room)
+        self.accept_and_join(room_key, room)
         step("join: alice accepted an invitation and entered the room")
 
         from_bob, from_alice = "Hello from bob ✓", "Hello from alice ✓"
@@ -222,6 +221,19 @@ class Lab:
         self.receive(room_key, room, "Still there?")
         step("receive: still works after a pause")
 
+        from_dave = "Hello from dave ✓"
+        self.emacs("lab-use", "dave")
+        self.accept_and_join(room_key, room)
+        self.emacs("lab-send", room, from_dave)
+        self.wait_for("dave's message did not reach River", lambda: in_river(from_dave))
+        author = in_river(from_dave)[0]["author"]
+        if author == in_river(from_alice)[0]["author"]:
+            raise Failed("alice and dave are the same person in River")
+        self.emacs("lab-use", "alice")
+        self.wait_for("dave's message did not reach alice", lambda: self.emacs(
+            "lab-stored", room, from_dave, f"dave.{author}") == "1")
+        step("two accounts: dave is another person in the same room")
+
         self.emacs("lab-leave", room)
         self.stop("gateway")
         self.start_gateway()
@@ -229,14 +241,24 @@ class Lab:
         self.receive(room_key, room, "Back again?")
         step("receive: still works after a gateway restart")
 
+    def accept_and_join(self, room_key, room):
+        code = self.bob("invite", "create", room_key)["invitation_code"]
+        self.emacs("lab-say", GATEWAY, f"invite-accept {code}")
+        try:
+            self.wait_for("the gateway did not accept the invitation",
+                          lambda: room_key.lower() in self.emacs("lab-last-reply", GATEWAY))
+        except Failed as error:
+            raise Failed(f"{error}. It said: {self.emacs('lab-last-reply', GATEWAY)}")
+        self.join(room)
+
     def join(self, room):
         def joined():
             if self.emacs("lab-joined", room) != "t":
-                self.emacs("lab-join", room, "alice")
+                self.emacs("lab-join", room, "me")
                 time.sleep(1)
             return self.emacs("lab-joined", room) == "t"
 
-        self.wait_for("alice could not enter the room", joined)
+        self.wait_for("could not enter the room", joined)
 
     def receive(self, room_key, room, text):
         self.bob("message", "send", room_key, text)

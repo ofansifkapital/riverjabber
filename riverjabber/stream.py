@@ -25,7 +25,7 @@ async def follow(session, room_id, key):
 async def read_stream(session, room_id, key):
     # riverctl's errors go straight to our own log.
     process = await asyncio.create_subprocess_exec(
-        *command("message", "stream", "--subscribe",
+        *command(session.user_jid.bare, "message", "stream", "--subscribe",
                  "--initial-messages", str(INITIAL_MESSAGES), "--", key),
         stdout=PIPE, limit=2**24)  # room for very long messages
     try:

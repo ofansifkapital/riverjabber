@@ -2,8 +2,8 @@
 
 import os
 
-# Where riverctl keeps the user's identities and rooms.
-CONFIG_DIR = os.path.expanduser("~/.local/share/riverjabber")
+# Every XMPP account has a folder in here, with its River identities and rooms.
+DATA_DIR = os.path.expanduser("~/.local/share/riverjabber")
 
 RIVERCTL_PATH = os.environ.get(
     "RIVERCTL_PATH", os.path.expanduser("~/.cargo/bin/riverctl"))

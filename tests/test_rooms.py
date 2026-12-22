@@ -1,6 +1,6 @@
 import time
 
-from .stand_in import ACCEPT, LIST, ClientRoom, known_bug, not_built, wait_for
+from .stand_in import ACCEPT, LIST, ClientRoom, not_built, wait_for
 
 
 def test_invite_accept_joins_a_room(alice, river):
@@ -74,7 +74,7 @@ def test_leave_group_also_removes_a_room_you_left_with_riverctl(own_gateway):
     river = own_gateway.new_river_room()
     alice = own_gateway.client("alice")
     alice.join(river)
-    [mine] = own_gateway.home.glob(".local/share/riverjabber/rooms.json")
+    mine = own_gateway.home / ".local/share/riverjabber/alice@localhost/rooms.json"
     mine.write_text('{"rooms": {}}')
     for answer in ("leave-group", "0", "yes"):
         alice.command(answer)
@@ -82,9 +82,29 @@ def test_leave_group_also_removes_a_room_you_left_with_riverctl(own_gateway):
     assert "Cats" not in alice.command("rooms")
 
 
-@known_bug
 def test_two_xmpp_accounts_can_be_in_one_room_as_two_people(alice, river, shared_gateway):
-    alice.join(river).say("I am alice")
-    shared_gateway.client("dave").join(river).say("I am dave")
-    authors = [m["author"] for m in river.state().messages.values() if "I am" in m["content"]]
-    assert len(set(authors)) == 2
+    hers = alice.join(river)
+    his = shared_gateway.client("dave").join(river)
+    hers.say("I am alice")
+    his.message("I am alice")
+    his.say("I am dave")
+    authors = {m["content"]: m["author"] for m in river.state().messages.values()}
+    assert authors["I am alice"] == hers.me["key"]
+    assert authors["I am dave"] == his.me["key"]
+    for room in (hers, his):
+        room.message("I am dave")
+        room.settle()
+        assert room.texts() == ["I am alice", "I am dave"]
+
+
+def test_one_account_does_not_see_or_leave_the_rooms_of_another(own_gateway):
+    river = own_gateway.new_river_room()
+    alice, dave = own_gateway.client("alice"), own_gateway.client("dave")
+    alice.accept(river)
+    assert river.key not in dave.command(LIST)
+    dave.accept(river)
+    for answer in ("leave-group", "0", "yes"):
+        dave.command(answer)
+    assert wait_for(lambda: len(own_gateway.streams(river)) == 1)
+    assert river.key not in dave.command(LIST)
+    assert river.key in alice.command(LIST)
