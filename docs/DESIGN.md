@@ -21,8 +21,8 @@ River (Freenet node) <-> riverctl <-> riverjabber (Slidge) <-> Prosody <-> clien
 
 riverjabber runs `riverctl` as a separate program: one long-running
 `message stream` per room to receive, and one short command per action.
-`riverctl` keeps its keys and rooms in `~/.local/share/riverjabber/`; Slidge
-keeps its database in the `slidge/` folder inside it.
+Everything is stored under `~/.local/share/riverjabber/`: a `riverctl` folder for
+each XMPP account, and Slidge's database in `slidge/`.
 
 ## Decisions
 
@@ -30,7 +30,13 @@ keeps its database in the `slidge/` folder inside it.
 
 - **Official releases of Slidge and riverctl only.** We keep no copies of them.
   Slidge is 0.6.0 or later; 0.4.1 is retired.
-- **One user, one machine, loopback only.** This is a personal gateway.
+- **One person, one machine, loopback only.** This is a personal gateway.
+- **Each XMPP account is a separate River identity**, with the account name as its
+  nickname. The user makes several accounts to be several people in River.
+  `riverctl` keeps one identity per room in each data folder, so riverjabber
+  gives every account its own folder and always picks the right one.
+- **Separate identities are not anonymity.** They share one Freenet node. The user
+  accepts this, and uses separate qubes when anonymity matters.
 - **A separate process, not a Prosody module**, so each restarts on its own.
 - **Slidge does the XMPP work.** Earlier versions, on raw slixmpp and through an
   IRC server, needed far more code or more daemons.
@@ -109,7 +115,8 @@ keeps its database in the `slidge/` folder inside it.
 
 - **Names follow riverctl, with dashes for spaces**: `room-list`, `room-create`,
   `invite-accept`, `dm-invite`. Slidge reads only the first word as the command.
-- **If a step fails, show the exact riverctl command** to run by hand.
+- **If a step fails, show the exact riverctl command** to run by hand, including
+  the account's folder.
 
 ### Testing
 
@@ -120,15 +127,18 @@ keeps its database in the `slidge/` folder inside it.
   throwaway River identities. It never touches the user's accounts or history.
 - **The lab's setup script lives in the repository**; its keys and data do not.
 
-### Kept from July 2026, not yet confirmed again
+### Rooms
 
-- The River nickname is the XMPP user name.
-- Closing a chat never leaves the River room; `leave-group` does.
-- The user has the highest role in every room.
-- Room lists give a clickable `xmpp:` link with the lowercased key.
-- Replies from River are shown as a `> ` quote.
-- No attachments, avatars or typing indicators for now.
+- **Closing a chat never leaves the River room**; only `leave-group` does.
+- **Everyone has their real role**, as in matridge and slidgnal. River's room
+  owner is the owner; everyone else, the user included, is an ordinary
+  participant who can still write.
+- **Room lists give a clickable `xmpp:` link** with the lowercased key.
+- **Replies use the XMPP standard, XEP-0461**, in both directions, through
+  Slidge and `riverctl message reply`. Nothing is tuned to one client.
 
 ## Wanted later
 
-Deputies and bans, native replies and mentions.
+Deputies and bans, mentions, and avatars through the XMPP standard. River has no
+profile pictures, attachments or typing notices yet; its avatar colours are
+private to each viewer.
