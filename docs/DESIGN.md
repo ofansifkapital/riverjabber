@@ -1,0 +1,134 @@
+# Design
+
+What riverjabber is meant to be, and why. This describes the target; the tests
+show how much of it is built. When a decision changes, edit it here. Git keeps
+the old version. Facts come from live tests or the upstream source on 2026-12-22,
+unless marked otherwise.
+
+## Goals
+
+- Use River rooms from any XMPP client as naturally as slidgnal and matridge do
+  for Signal and Matrix. jabber.el is the client that matters most.
+- Never duplicate, lose, misdate or reorder a message. The user's local chat
+  history is precious.
+- Stay spartan, minimal and manageable.
+
+## How it works
+
+```
+River (Freenet node) <-> riverctl <-> riverjabber (Slidge) <-> Prosody <-> client
+```
+
+riverjabber runs `riverctl` as a separate program: one long-running
+`message stream` per room to receive, and one short command per action.
+`riverctl` keeps its keys and rooms in `~/.local/share/riverjabber/`; Slidge
+keeps its database in the `slidge/` folder inside it.
+
+## Decisions
+
+### Foundations
+
+- **Official releases of Slidge and riverctl only.** We keep no copies of them.
+  Slidge is 0.6.0 or later; 0.4.1 is retired.
+- **One user, one machine, loopback only.** This is a personal gateway.
+- **A separate process, not a Prosody module**, so each restarts on its own.
+- **Slidge does the XMPP work.** Earlier versions, on raw slixmpp and through an
+  IRC server, needed far more code or more daemons.
+- **The settings module must not be named `config`**: Slidge would read it as its
+  own options.
+- **Get a room's real key from `riverctl room list`.** River keys are
+  case-sensitive, but XMPP addresses are lowercased.
+
+### Messages
+
+- **River's message id is the id everywhere.** Edits, reactions, replies and
+  deletions must all name the right message.
+- **Sending holds a lock for that room.** The stream reader waits until
+  `message send` has returned its id. River's echo can arrive before or after
+  that; both happened in live tests. A known id is our echo, so skip it.
+- **One lock per room, with a timeout**, so a stuck send cannot block a room
+  forever. If a send fails but the message landed anyway, it shows up later as
+  the user's.
+- **The lock also keeps messages in the order they were typed.** Without it, six
+  quick messages reached River as 1, 3, 5, 0, 2, 4.
+- **An unknown message from our own key came from another client.** Show it, as
+  the user.
+- **Use River's timestamps.**
+- **Replay only what the client is missing.** A River room keeps its newest 100
+  messages unless its owner sets another limit, so a long outage can lose some.
+  Accepted.
+- **Switching from the July version must not duplicate history.** Contacts change
+  the sender id that jabber.el compares, so replayed old messages could be stored
+  again (read in the source, not seen). Remove the old River chats from a copy of
+  `jabber.db` first, with the user's approval; replay is then safe. If the user
+  keeps them, start without replay. Steps: close Emacs, back up, list the exact
+  chats, get approval, delete with `jabber-db-delete-peer-messages`, check that
+  every other message is unchanged, then swap the copy in and keep the backup.
+- **A stream that stops must not lose or repeat messages.** Kill the old
+  `riverctl` before starting another, replay by id, and skip a line that keeps
+  failing. Log the exit status and stderr; status 75 means River moved the room
+  and we should reconnect.
+- **Pass `--` before message text**, so a message that starts with a dash is not
+  read as an option.
+
+### People
+
+- **A person is their full verifying key**, never a nickname. One person in two
+  rooms normally has two keys and appears as two people. Never link them.
+- **Names are always `nickname.XXXXXXXX`**, with River's member id, and that
+  includes the user's own name. Nicknames get reused, and the history must show
+  the difference. The id is only 40 bits and
+  can be forged, so code compares full keys.
+- **Every member is an XMPP contact but is never added to the roster**
+  (`is_friend` stays off, as in matridge). slidgnal fills the roster with
+  strangers, and the user dislikes that.
+- **Room addresses must never become contacts.** Clients query them before
+  joining, which once broke room names. Accept only known River members.
+
+### Reactions
+
+- **Send one update per person, holding all their emojis.** Use `reactors`; the
+  event's `author` is the message's author, not the person reacting.
+- **To change reactions, compare with River's current set** and send only the
+  difference.
+- **Reactions older than the stream** get their names from one `message list`
+  request when it starts. If that proves complicated, ask first.
+- **Compare emojis without the invisible variation selector.** Slidge removes it
+  from ❤️ and River's picker keeps it.
+
+### Direct messages
+
+- **Short exchanges use in-room DMs**, which the gateway checks by itself. There
+  is no manual command and, so far, no live DM stream in riverctl.
+- **Longer talks use a private room for two**, which is an ordinary room.
+- Sending and listing a DM report the same `purge_token`, so it can be the DM's
+  id. River keeps at most 100 DMs per pair.
+- The rest is undecided and needs its own session with the user.
+
+### Commands
+
+- **Names follow riverctl, with dashes for spaces**: `room-list`, `room-create`,
+  `invite-accept`, `dm-invite`. Slidge reads only the first word as the command.
+- **If a step fails, show the exact riverctl command** to run by hand.
+
+### Testing
+
+- **Write the test before the fix or feature.** Known bugs are tests marked as
+  expected to fail (`xfail`, strict), so fixing one forces the mark to go.
+- **Two layers.** Quick automated tests use a fake `riverctl`. The lab runs the
+  real chain: a private Prosody, a separate jabber.el and the gateway, with
+  throwaway River identities. It never touches the user's accounts or history.
+- **The lab's setup script lives in the repository**; its keys and data do not.
+
+### Kept from July 2026, not yet confirmed again
+
+- The River nickname is the XMPP user name.
+- Closing a chat never leaves the River room; `leave-group` does.
+- The user has the highest role in every room.
+- Room lists give a clickable `xmpp:` link with the lowercased key.
+- Replies from River are shown as a `> ` quote.
+- No attachments, avatars or typing indicators for now.
+
+## Wanted later
+
+Deputies and bans, native replies and mentions.

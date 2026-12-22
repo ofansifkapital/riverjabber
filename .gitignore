@@ -3,3 +3,4 @@ __pycache__/
 /*.egg-info/
 /.venv/
 /.dumbjump
+/.dir-locals-2.el
