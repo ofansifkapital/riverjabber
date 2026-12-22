@@ -32,6 +32,12 @@ keeps its database in the `slidge/` folder inside it.
   Slidge is 0.6.0 or later; 0.4.1 is retired.
 - **One user, one machine, loopback only.** This is a personal gateway.
 - **A separate process, not a Prosody module**, so each restarts on its own.
+- **Slidge does the XMPP work.** Earlier versions, on raw slixmpp and through an
+  IRC server, needed far more code or more daemons.
+- **The settings module must not be named `config`**: Slidge would read it as its
+  own options.
+- **Get a room's real key from `riverctl room list`.** River keys are
+  case-sensitive, but XMPP addresses are lowercased.
 
 ### Messages
 
@@ -55,7 +61,13 @@ keeps its database in the `slidge/` folder inside it.
   the sender id that jabber.el compares, so replayed old messages could be stored
   again (read in the source, not seen). Remove the old River chats from a copy of
   `jabber.db` first, with the user's approval; replay is then safe. If the user
-  keeps them, start without replay.
+  keeps them, start without replay. Steps: close Emacs, back up, list the exact
+  chats, get approval, delete with `jabber-db-delete-peer-messages`, check that
+  every other message is unchanged, then swap the copy in and keep the backup.
+- **A stream that stops must not lose or repeat messages.** Kill the old
+  `riverctl` before starting another, replay by id, and skip a line that keeps
+  failing. Log the exit status and stderr; status 75 means River moved the room
+  and we should reconnect.
 - **Pass `--` before message text**, so a message that starts with a dash is not
   read as an option.
 
@@ -81,12 +93,16 @@ keeps its database in the `slidge/` folder inside it.
   difference.
 - **Reactions older than the stream** get their names from one `message list`
   request when it starts. If that proves complicated, ask first.
+- **Compare emojis without the invisible variation selector.** Slidge removes it
+  from ❤️ and River's picker keeps it.
 
 ### Direct messages
 
 - **Short exchanges use in-room DMs**, which the gateway checks by itself. There
   is no manual command and, so far, no live DM stream in riverctl.
 - **Longer talks use a private room for two**, which is an ordinary room.
+- Sending and listing a DM report the same `purge_token`, so it can be the DM's
+  id. River keeps at most 100 DMs per pair.
 - The rest is undecided and needs its own session with the user.
 
 ### Commands
@@ -95,11 +111,21 @@ keeps its database in the `slidge/` folder inside it.
   `invite-accept`, `dm-invite`. Slidge reads only the first word as the command.
 - **If a step fails, show the exact riverctl command** to run by hand.
 
+### Testing
+
+- **Write the test before the fix or feature.** Known bugs are tests marked as
+  expected to fail (`xfail`, strict), so fixing one forces the mark to go.
+- **Two layers.** Quick automated tests use a fake `riverctl`. The lab runs the
+  real chain: a private Prosody, a separate jabber.el and the gateway, with
+  throwaway River identities. It never touches the user's accounts or history.
+- **The lab's setup script lives in the repository**; its keys and data do not.
+
 ### Kept from July 2026, not yet confirmed again
 
 - The River nickname is the XMPP user name.
 - Closing a chat never leaves the River room; `leave-group` does.
 - The user has the highest role in every room.
+- Room lists give a clickable `xmpp:` link with the lowercased key.
 - Replies from River are shown as a `> ` quote.
 - No attachments, avatars or typing indicators for now.
 

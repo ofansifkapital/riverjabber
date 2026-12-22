@@ -16,7 +16,11 @@ older network now called Hyphanet.
 
 ## During a session
 
-- Work on one task. Suggest a new session when it is done.
+- Work on one task. Suggest a new session when it is done, and well before the
+  session reaches 500,000 tokens.
+- Check that what exists still works, then write the test, then the code.
+- When a step in HANDOFF.md is finished, have a fresh agent review it. Give it the
+  code and the goal, not your opinion.
 - **When the user decides something, write it into DESIGN.md before you reply.**
 - Tests say what works. If a document disagrees with a passing test, fix the
   document.
@@ -43,9 +47,6 @@ Rewrite HANDOFF.md from scratch, do not append to it, and commit it last.
 
 `tests/test_docs.py` limits their length. If one is too long, cut it; do not
 raise the limit without asking. Create no other planning, status or diary files.
-
-`docs/decisions/`, `docs/architecture.md`, `docs/testing.md` and `PROMPT.txt` are
-history, not rules. DESIGN.md wins over them and over `docs/refresh-2026-12/`.
 
 ## Git
 
