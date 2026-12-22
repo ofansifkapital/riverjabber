@@ -29,8 +29,12 @@
            :key #'jabber-connection-bare-jid :test #'equal))
 
 (defun lab-register (gateway)
-  (jabber-send-iq (lab-jc) gateway "set" '(query ((xmlns . "jabber:iq:register")))
-                  (lambda (&rest _) (setq lab-registered t)) nil nil nil))
+  "Register once: a second try, while the first is busy, would stop Slidge."
+  (unless lab-registered
+    (setq lab-registered 'waiting)
+    (jabber-send-iq (lab-jc) gateway "set" '(query ((xmlns . "jabber:iq:register")))
+                    (lambda (&rest _) (setq lab-registered t)) nil
+                    (lambda (&rest _) (setq lab-registered nil)) nil)))
 
 ;; A yes or no answer, because connections do not print in one short line.
 (defun lab-connected-p ()

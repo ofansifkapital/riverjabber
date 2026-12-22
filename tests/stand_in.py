@@ -217,6 +217,10 @@ class Client:
         self.ask(ADDRESS, "<query xmlns='jabber:iq:register'/>", "set")
         self.go_online()
 
+    def unregister(self):
+        self.ask(ADDRESS, "<query xmlns='jabber:iq:register'><remove/></query>", "set")
+        self.online_since = len(self.inbox)
+
     def go_online(self):
         self.send("presence", ADDRESS)
         if not wait_for(lambda: any(
@@ -253,7 +257,7 @@ class Client:
 
     def accept(self, river_room):
         """Accept an invitation, and return the gateway's answer."""
-        answer = self.command(f"{ACCEPT} invitation-{river_room.key}")
+        answer = self.command(f"{ACCEPT} invitation-{river_room.key}-{next(numbers)}")
         if river_room.key not in answer:
             raise Broken(answer)
         return answer

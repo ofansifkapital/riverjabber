@@ -1,6 +1,6 @@
 import time
 
-from .stand_in import ACCEPT, LIST, ClientRoom, not_built, wait_for
+from .stand_in import ACCEPT, LIST, ClientRoom, known_bug, not_built, wait_for
 
 
 def test_invite_accept_joins_a_room(alice, river):
@@ -97,14 +97,36 @@ def test_two_xmpp_accounts_can_be_in_one_room_as_two_people(alice, river, shared
         assert room.texts() == ["I am alice", "I am dave"]
 
 
+@known_bug
+def test_two_accounts_cannot_become_one_person_with_the_same_invitation(
+        alice, river, shared_gateway):
+    for client in (alice, shared_gateway.client("dave")):
+        client.command(f"{ACCEPT} invitation-{river.key}")
+    nicknames = [p["nickname"] for p in river.state().members.values()]
+    assert "alice" in nicknames and "dave" not in nicknames
+
+
 def test_one_account_does_not_see_or_leave_the_rooms_of_another(own_gateway):
     river = own_gateway.new_river_room()
     alice, dave = own_gateway.client("alice"), own_gateway.client("dave")
-    alice.accept(river)
+    room = alice.join(river)
     assert river.key not in dave.command(LIST)
     dave.accept(river)
     for answer in ("leave-group", "0", "yes"):
         dave.command(answer)
     assert wait_for(lambda: len(own_gateway.streams(river)) == 1)
+    river.write(river.owner, "Still there?")
+    room.message("Still there?")
+    own_gateway.restart()
     assert river.key not in dave.command(LIST)
+    assert river.key in alice.command(LIST)
+
+
+def test_an_account_that_registers_again_is_still_the_same_person(own_gateway):
+    river = own_gateway.new_river_room()
+    alice = own_gateway.client("alice")
+    alice.accept(river)
+    alice.unregister()
+    assert wait_for(lambda: not own_gateway.streams(river))
+    alice.register()
     assert river.key in alice.command(LIST)

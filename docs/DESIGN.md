@@ -35,7 +35,8 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Each XMPP account is a separate River identity**, with the account name as its
   nickname. The user makes several accounts to be several people in River.
   `riverctl` keeps one identity per room in each data folder, so riverjabber
-  gives every account its own folder and always picks the right one.
+  gives every account its own folder and always picks the right one. An
+  invitation holds the new member's key, so each account needs its own (tested).
 - **Separate identities are not anonymity.** They share one Freenet node. The user
   accepts this, and uses separate qubes when anonymity matters.
 - **A separate process, not a Prosody module**, so each restarts on its own.
