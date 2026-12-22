@@ -15,8 +15,6 @@ The architecture:
 riverjabber works for joining rooms, writing, reading and editing, but it
 is not finished:
 
-- Messages carry the time the gateway received them, not when they were
-  written.  When you join a room, its older messages all look new.
 - Reactions are shown under the name of the message's author.
 - Deletions and direct messages do not work yet, and replies are quotes.
 

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from .stand_in import Gateway, known_bug
+from .stand_in import Gateway
 
 
 def ago(**time):
@@ -38,11 +38,17 @@ def test_what_you_write_in_another_river_client_appears_at_once_as_you(room, riv
     assert room.message("from the web")["nick"] == room.nick
 
 
-@known_bug
 def test_a_message_shows_when_it_was_sent_not_when_the_gateway_received_it(room, river):
     sent = ago(hours=8)
     river.write(river.owner, "Lunch?", timestamp=sent)
     assert room.message("Lunch?")["when"] == datetime.fromisoformat(sent)
+
+
+@pytest.mark.parametrize("time", [ago(days=-400), "+262142-12-31T23:59:59.999999999+00:00"])
+def test_a_message_from_the_future_shows_when_it_arrived(room, river, time):
+    river.write(river.owner, "Greetings from the future", timestamp=time)
+    when = room.message("Greetings from the future")["when"]
+    assert abs(datetime.now(timezone.utc) - when) < timedelta(seconds=10)
 
 
 def test_after_a_gateway_restart_you_get_only_what_you_missed_from_others(own_gateway):
@@ -59,16 +65,20 @@ def test_after_a_gateway_restart_you_get_only_what_you_missed_from_others(own_ga
     assert room.texts() == ["before", "meanwhile"]
 
 
-def test_a_message_that_arrives_late_still_reaches_you_even_if_you_were_offline(room, river):
-    river.write(river.owner, "See you at 6", timestamp=ago(minutes=5))
+@pytest.mark.parametrize("minutes_older", [0, 5])
+def test_a_message_that_arrives_late_still_reaches_you_even_if_you_were_offline(
+        room, river, minutes_older):
+    first = ago(minutes=5)
+    late = datetime.fromisoformat(first) - timedelta(minutes=minutes_older)
+    river.write(river.owner, "See you at 6", timestamp=first)
     room.message("See you at 6")
     room.leave()
     room.enter()  # jabber.el now asks for what came after this message
     room.leave()
-    room.while_away(river.carol, "I'm bringing cake", timestamp=ago(minutes=10))
+    room.while_away(river.carol, "I'm bringing cake", timestamp=late.isoformat())
     room.enter()
     room.settle()
-    assert "I'm bringing cake" in room.texts()
+    assert room.message("I'm bringing cake")["when"] == late
 
 
 HASTY_SLIDGE = """

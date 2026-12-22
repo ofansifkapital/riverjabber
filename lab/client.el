@@ -66,6 +66,13 @@
           WHERE account = ? AND peer = ? AND body = ? AND resource LIKE ?"
          (list lab-account room text nick))))
 
+(defun lab-time (room text)
+  "The time of TEXT in the chat history of ROOM, in seconds since 1970."
+  (caar (sqlite-select
+         (jabber-db-ensure-open)
+         "SELECT timestamp FROM message WHERE account = ? AND peer = ? AND body = ?"
+         (list lab-account room text))))
+
 (defun lab-last-reply (gateway)
   (caar (sqlite-select
          (jabber-db-ensure-open)

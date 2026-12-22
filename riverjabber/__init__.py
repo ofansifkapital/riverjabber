@@ -9,6 +9,7 @@ from slidge.contact import LegacyRoster
 from slidge.room import LegacyBookmarks, LegacyParticipant, LegacyRoom
 from slixmpp.exceptions import XMPPError
 
+from .archive import Archive
 from .commands import InviteAccept, RoomList
 from .riverctl import RiverError, riverctl
 from .settings import RECONNECT_DELAY, SEND_TIMEOUT
@@ -21,6 +22,10 @@ global_config.MAM_MAX_DAYS = 0  # keep the archive forever
 
 class RiverRoom(LegacyRoom[LegacyParticipant]):
     """A River room. Its id is the owner's key in lowercase, as in its address."""
+
+    def __init__(self, session, stored):
+        super().__init__(session, stored)
+        self.archive = Archive(stored, self.xmpp.store)
 
     @property
     def key(self):

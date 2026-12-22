@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+from datetime import UTC, datetime
 from subprocess import PIPE
 
 from .riverctl import command
@@ -66,8 +67,18 @@ def deliver(room, event):
     if kind == "edit":
         person.correct(message_id, text)
     elif text == "joined the room":
-        room.get_system_participant().send_text(f"{person.nickname}: {text}", message_id)
+        room.get_system_participant().send_text(
+            f"{person.nickname}: {text}", message_id, when=time_of(event))
     else:
-        person.send_text(text, message_id)
+        person.send_text(text, message_id, when=time_of(event))
         if event["reactions"]:
             person.react(message_id, event["reactions"])
+
+
+def time_of(event):
+    """When a message was written. Its author can claim any time, even a future one."""
+    now = datetime.now(UTC)
+    try:
+        return min(datetime.fromisoformat(event["timestamp"]), now)
+    except ValueError:  # a year after 9999
+        return now

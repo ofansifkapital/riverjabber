@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -126,6 +127,7 @@ class Lab:
         raise Failed(f"{problem} (waited {timeout} seconds)")
 
     def run(self, *command):
+        """Run a command and return its output."""
         done = subprocess.run(
             command, env=self.env, capture_output=True, text=True, timeout=20
         )
@@ -133,8 +135,8 @@ class Lab:
             raise Failed(f"{Path(command[0]).name}: {done.stderr.strip()}")
         return done.stdout
 
-    def bob(self, *arguments):
-        out = self.run(RIVERCTL, "-f", "json", "--config-dir", f"{self.home}/bob", *arguments)
+    def bob(self, *arguments, before=()):
+        out = self.run(*before, RIVERCTL, "-f", "json", "--config-dir", f"{self.home}/bob", *arguments)
         return json.loads(out)
 
     def emacs(self, function, *arguments):
@@ -240,6 +242,22 @@ class Lab:
         self.join(room)
         self.receive(room_key, room, "Back again?")
         step("receive: still works after a gateway restart")
+
+        self.emacs("lab-leave", room)
+        self.join(room)  # now jabber.el has caught up to "Back again?"
+        time.sleep(1)
+        self.emacs("lab-leave", room)
+        late = "Sent long ago"
+        self.bob("message", "send", room_key, late, before=("faketime", "-f", "-10m"))
+        time.sleep(1)
+        self.join(room)
+        self.wait_for("a late message did not arrive",
+                      lambda: self.emacs("lab-shown", room, late) == "1")
+        for text in (late, "Back again?"):
+            sent = datetime.fromisoformat(in_river(text)[0]["timestamp"])
+            if self.emacs("lab-time", room, text) != str(int(sent.timestamp())):
+                raise Failed(f"{text!r} has the wrong time")
+        step("late: an older message still arrives, and all have River's time")
 
     def accept_and_join(self, room_key, room):
         code = self.bob("invite", "create", room_key)["invitation_code"]

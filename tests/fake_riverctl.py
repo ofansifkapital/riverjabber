@@ -124,9 +124,13 @@ class State:
 
     def newest(self, count):
         """The ids of the newest messages, oldest first, by the time they carry."""
-        ids = sorted(self.messages, key=lambda i: datetime.fromisoformat(
-            self.messages[i]["timestamp"]))
-        return ids[-count:]
+        def when(message_id):
+            try:
+                return datetime.fromisoformat(self.messages[message_id]["timestamp"])
+            except ValueError:  # a year after 9999
+                return datetime.max.replace(tzinfo=timezone.utc)
+
+        return sorted(self.messages, key=when)[-count:]
 
     def line(self, kind, message_id):
         """One message as `message list` (kind None) or the stream shows it."""

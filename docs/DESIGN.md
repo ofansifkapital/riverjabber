@@ -61,7 +61,11 @@ each XMPP account, and Slidge's database in `slidge/`.
   quick messages reached River as 1, 3, 5, 0, 2, 4.
 - **An unknown message from our own key came from another client.** Show it, as
   the user.
-- **Use River's timestamps.**
+- **Use River's timestamps**, except those in the future: an author can claim any
+  time (tested).
+- **Clients catch up by arrival, not by time.** River can deliver an old message
+  late (tested). Slidge would skip it if the client already had a newer one, so we
+  read its archive in another order.
 - **Replay only what the client is missing.** A River room keeps its newest 100
   messages unless its owner sets another limit, so a long outage can lose some.
   Accepted.
