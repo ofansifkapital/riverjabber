@@ -67,5 +67,7 @@ raise the limit without asking. Create no other planning, status or diary files.
 ## Code
 
 - Python packages use underscores; other files may use hyphens.
+- Comments are short and say only what the code cannot. They never refer to
+  documents or decision numbers.
 - Shell scripts are POSIX and write variables as `${name}`.
 - Automated tests need no network, River node or XMPP server.
