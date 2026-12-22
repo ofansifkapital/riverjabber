@@ -127,6 +127,9 @@ each XMPP account, and Slidge's database in `slidge/`.
 ### Rooms
 
 - **Closing a chat never leaves the River room**; only `leave-group` does.
+- **Everyone has their real role**, as in matridge and slidgnal. River's room
+  owner is the owner; everyone else, the user included, is an ordinary
+  participant who can still write.
 - **Room lists give a clickable `xmpp:` link** with the lowercased key.
 - **Replies use the XMPP standard, XEP-0461**, in both directions, through
   Slidge and `riverctl message reply`. Nothing is tuned to one client.

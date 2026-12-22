@@ -39,11 +39,6 @@ River room via XMPP, riverjabber forwards it to River using
 message, riverjabber receives it via ~riverctl message stream~ and
 delivers it to the MUC in XMPP.
 
-The user's own occupant in each MUC is given "owner" affiliation and
-"moderator" role (the highest privileges available in the XMPP MUC
-model).  This is harmless because the gateway operator is the only
-human in the XMPP side of the room.
-
 * Architecture design
 
 For the goals and the design decisions, see [[file:docs/DESIGN.md][docs/DESIGN.md]].
