@@ -63,6 +63,10 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Replay only what the client is missing.** A River room keeps its newest 100
   messages unless its owner sets another limit, so a long outage can lose some.
   Accepted.
+- **Slidge's archive has no time limit.** By default Slidge drops messages after 7
+  days (read in the source), so a client away for longer would miss some.
+- **A deletion hides the message but does not erase it.** jabber.el shows that it
+  was deleted, and the local databases keep the text.
 - **Switching from the July version must not duplicate history.** Contacts change
   the sender id that jabber.el compares, so replayed old messages could be stored
   again (read in the source, not seen). Remove the old River chats from a copy of
