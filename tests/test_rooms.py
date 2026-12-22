@@ -1,0 +1,62 @@
+from .stand_in import ClientRoom, known_bug, not_built, wait_for
+
+
+@not_built
+def test_invite_accept_joins_a_room(alice, river):
+    answer = alice.command(f"invite-accept invitation-{river.key}")
+    assert river.key in answer
+    ClientRoom(alice, river).enter()
+
+
+@not_built
+def test_room_list_lists_your_rooms(alice, river):
+    alice.accept(river)
+    assert river.key in alice.command("room-list")
+
+
+@known_bug
+def test_room_links_work_whatever_address_the_gateway_has(alice, river):
+    answer = alice.accept(river)
+    assert f"xmpp:{ClientRoom(alice, river).address}?join" in answer
+
+
+@not_built
+def test_room_create_makes_a_public_or_private_room(alice, shared_gateway):
+    alice.command("room-create Dogs")
+    alice.command("room-create --private Secrets")
+    dogs, secrets = map(shared_gateway.river_room, ("Dogs", "Secrets"))
+    assert dogs and not dogs.private
+    assert secrets and secrets.private
+
+
+@not_built
+def test_a_failed_command_shows_the_exact_riverctl_command_to_run(alice):
+    answer = alice.command("join invitation-broken")
+    assert "invite accept invitation-broken" in answer
+    assert "--config-dir" in answer
+
+
+def test_closing_a_chat_does_not_leave_the_room(room, river):
+    room.leave()
+    river.write(river.owner, "hello")
+    assert river.key in room.client.command("rooms")
+    room.enter()
+    room.message("hello")
+
+
+def test_leave_group_stops_the_room_and_forgets_it_on_your_side(own_gateway):
+    river = own_gateway.new_river_room()
+    alice = own_gateway.client("alice")
+    alice.join(river)
+    for answer in ("leave-group", "0", "yes"):
+        alice.command(answer)
+    assert wait_for(lambda: not own_gateway.streams(river))
+    assert river.key not in alice.command("rooms")
+
+
+@known_bug
+def test_two_xmpp_accounts_can_be_in_one_room_as_two_people(alice, river, shared_gateway):
+    alice.join(river).say("I am alice")
+    shared_gateway.client("dave").join(river).say("I am dave")
+    authors = [m["author"] for m in river.state().messages.values() if "I am" in m["content"]]
+    assert len(set(authors)) == 2

@@ -1,0 +1,373 @@
+"""A stand-in for riverctl, and the rooms it talks to.
+
+Every room is a file in ${FAKE_RIVER} with one change per line. The gateway runs
+this file as riverctl; the tests import it to act as the other people. Output
+copies riverctl 0.2.36. A room's "trouble" makes the next command misbehave.
+"""
+
+import fcntl
+import json
+import os
+import random
+import string
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+ALPHABET = string.ascii_uppercase + "234567"
+JOINED = "joined the room"
+
+
+def random_text(length, letters=string.ascii_letters + "123456789"):
+    return "".join(random.choices(letters, k=length))
+
+
+def new_person(nickname, member_id=None):
+    return {
+        "id": member_id or random_text(8, ALPHABET),
+        "key": random_text(44),
+        "nickname": nickname,
+    }
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+class State:
+    """A room after its changes so far. apply() returns what a stream prints."""
+
+    def __init__(self, key):
+        self.key = key
+        self.name = ""
+        self.private = False
+        self.members = {}
+        self.messages = {}
+
+    def apply(self, change):
+        return getattr(self, "on_" + change["do"])(**change["with"])
+
+    def on_create(self, name, private, owner):
+        self.name, self.private = name, private
+        self.members[owner["key"]] = {**owner, "owner": True}
+        return []
+
+    def on_join(self, person):
+        self.members[person["key"]] = person
+        return [{
+            "type": "member_added", "room": self.key, "member": person["id"],
+            "member_verifying_key": person["key"], "nickname": person["nickname"],
+            "how": "invited", "provisional": False,
+        }]
+
+    def on_drop(self, key):
+        person = self.members.pop(key)
+        return [{
+            "type": "member_removed", "room": self.key, "member": person["id"],
+            "member_verifying_key": key, "nickname": person["nickname"],
+            "provisional": False, "reason": "pruned",
+        }]
+
+    def on_rename(self, key, nickname):
+        person = self.members[key]
+        previous = person["nickname"]
+        self.members[key] = {**person, "nickname": nickname}
+        return [{
+            "type": "nickname_changed", "room": self.key, "member": person["id"],
+            "member_verifying_key": key, "previous_nickname": previous,
+            "nickname": nickname,
+        }]
+
+    def on_message(self, message_id, author, content, timestamp, reply_to=None):
+        self.messages[message_id] = {
+            "author": author, "content": content, "timestamp": timestamp,
+            "reply_to": reply_to, "edited": False, "reactors": {},
+        }
+        return [self.line("message", message_id)]
+
+    def on_edit(self, message_id, author, content):
+        message = self.messages.get(message_id)
+        if not message or message["author"] != author:
+            return []
+        message.update(content=content, edited=True)
+        return [self.line("edit", message_id)]
+
+    def on_delete(self, message_id, author):
+        if self.messages.get(message_id, {}).get("author") != author:
+            return []
+        line = self.line("delete", message_id)
+        del self.messages[message_id]
+        return [{k: v for k, v in line.items()
+                 if k not in ("content", "edited", "mentions", "reactions", "reply_to")}]
+
+    def on_react(self, message_id, author, emoji):
+        reactors = self.messages[message_id]["reactors"]
+        if author in reactors.get(emoji, []):
+            return []
+        reactors.setdefault(emoji, []).append(author)
+        return [self.line("reaction", message_id)]
+
+    def on_unreact(self, message_id, author, emoji):
+        reactors = self.messages[message_id]["reactors"]
+        if author not in reactors.get(emoji, []):
+            return []
+        reactors[emoji].remove(author)
+        if not reactors[emoji]:
+            del reactors[emoji]
+        return [self.line("reaction", message_id)]
+
+    def on_garbage(self, text):
+        self.messages[text] = {"garbage": text}
+        return [text]
+
+    def line(self, kind, message_id):
+        """One message as `message list` (kind None) or the stream shows it."""
+        message = self.messages[message_id]
+        if "garbage" in message:
+            return message["garbage"]
+        author = self.members.get(message["author"], {"id": "GONE", "nickname": "?"})
+        reactors = {emoji: [self.members[k]["id"] for k in keys if k in self.members]
+                    for emoji, keys in message["reactors"].items()}
+        line = {
+            "author": author["id"], "author_verifying_key": message["author"],
+            "message_id": message_id, "nickname": author["nickname"],
+            "reactions": {emoji: len(ids) for emoji, ids in reactors.items()},
+            "timestamp": message["timestamp"],
+        }
+        if kind in (None, "reaction"):
+            line["reactors"] = reactors
+        if kind != "reaction":
+            line.update(content=message["content"], edited=message["edited"],
+                        mentions=[], reply_to=self.quote(message["reply_to"]))
+        if kind:
+            line.update(type=kind, room=self.key)
+        return line
+
+    def quote(self, message_id):
+        original = self.messages.get(message_id)
+        if not original:
+            return None
+        author = self.members[original["author"]]
+        return {"author": author["nickname"], "author_id": author["id"],
+                "message_id": message_id, "preview": original["content"]}
+
+
+class Room:
+    """A room's file, for riverctl and for the tests."""
+
+    def __init__(self, river, key):
+        self.key = key
+        self.path = Path(river) / f"{key}.room"
+        self.trouble_path = Path(river) / f"{key}.trouble"
+        self.streams = Path(river) / f"{key}.streams"
+
+    def do(self, change, **details):
+        with open(self.path, "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            f.write(json.dumps({"do": change, "with": details}) + "\n")
+
+    def changes(self, start=0):
+        lines = self.path.read_text().splitlines()
+        return [json.loads(line) for line in lines[start:]]
+
+    def state(self):
+        state = State(self.key)
+        for change in self.changes():
+            state.apply(change)
+        return state
+
+    def write(self, person, content, timestamp=None, reply_to=None):
+        message_id = str(random.randint(-2**63, 2**63 - 1))
+        self.do("message", message_id=message_id, author=person["key"], content=content,
+                timestamp=timestamp or now(), reply_to=reply_to)
+        return message_id
+
+    def join(self, person):
+        self.do("join", person=person)
+        self.write(person, JOINED)
+
+    def make_trouble(self, **trouble):
+        """For example send="hang"; the next matching command takes it."""
+        self.trouble_path.write_text(json.dumps(trouble))
+
+    def take_trouble(self, command):
+        try:
+            trouble = json.loads(self.trouble_path.read_text())
+        except FileNotFoundError:
+            return None
+        found = trouble.pop(command, None)
+        if found is not None:
+            self.trouble_path.write_text(json.dumps(trouble))
+        return found
+
+
+def fail(text, status=1):
+    print(f"Error: {text}", file=sys.stderr)
+    sys.exit(status)
+
+
+def success(**details):
+    print(json.dumps({"status": "success", **details}), flush=True)
+
+
+def stream(room, initial, kinds):
+    room.streams.mkdir(exist_ok=True)
+    (room.streams / str(os.getpid())).touch()
+    changes = room.changes()
+    state = State(room.key)
+    for change in changes:
+        state.apply(change)
+
+    def show(line):
+        if isinstance(line, str):
+            print(line, flush=True)
+        elif line["type"] in kinds:
+            print(json.dumps(line), flush=True)
+
+    if initial:
+        for message_id in list(state.messages)[-initial:]:
+            show(state.line("message", message_id))
+    stuck = room.take_trouble("stuck_at_start")
+    seen = len(changes)
+    while True:
+        end = room.take_trouble("stream_ends")
+        if end:
+            print(end["stderr"], file=sys.stderr, flush=True)
+            sys.exit(end["status"])
+        fresh = room.changes(seen)
+        if len(fresh) > (1 if stuck else 0):
+            stuck = False
+            time.sleep(0.1)  # an echo usually comes just after the send
+            for change in fresh:
+                for line in state.apply(change):
+                    show(line)
+            seen += len(fresh)
+        time.sleep(0.02)
+        if os.getppid() == 1:
+            sys.exit()  # the gateway is gone
+
+
+KINDS = {
+    "messages": ["message", "edit"], "reactions": ["reaction"], "deletes": ["delete"],
+    "members": ["member_added", "member_removed"], "nicknames": ["nickname_changed"],
+}
+
+
+def parse(arguments):
+    """Split into words and options; everything after -- is a word."""
+    flags = {"--private", "--subscribe", "-s"}
+    short = {"-f": "--format", "-N": "--nickname", "-n": "--name", "-l": "--limit"}
+    words, options = [], {}
+    rest = iter(arguments)
+    for argument in rest:
+        if argument == "--":
+            words.extend(rest)
+        elif argument in flags:
+            options[argument] = True
+        elif argument.startswith("-"):
+            options[short.get(argument, argument)] = next(rest)
+        else:
+            words.append(argument)
+    return words, options
+
+
+def main():
+    river = Path(os.environ["FAKE_RIVER"])
+    words, options = parse(sys.argv[1:])
+    command, words = " ".join(words[:2]), words[2:]
+    as_json = options.get("--format") == "json"
+    folder = Path(options["--config-dir"])
+    folder.mkdir(parents=True, exist_ok=True)
+    mine_path = folder / "rooms.json"
+    mine = json.loads(mine_path.read_text())["rooms"] if mine_path.exists() else {}
+
+    def remember(key, person):
+        mine[key] = person
+        mine_path.write_text(json.dumps({"rooms": mine}))
+
+    if command == "room list":
+        rooms = [{"name": Room(river, key).state().name, "owner_key": key,
+                  "self_member_id": me["id"], "signing_key_source": "stored"}
+                 for key, me in mine.items()]
+        return print(json.dumps(rooms))
+
+    if command == "room create":
+        me = new_person(options.get("--nickname", "owner"))
+        Room(river, me["key"]).do("create", name=options["--name"], owner=me,
+                                  private="--private" in options)
+        remember(me["key"], me)
+        return print(json.dumps({"room_name": options["--name"], "owner_key": me["key"]}))
+
+    if command == "invite accept":
+        key = words[0].removeprefix("invitation-")
+        room = Room(river, key)
+        if not room.path.exists():
+            fail("Failed to deserialize invitation")
+        if key in mine:
+            fail(f"You already have an identity for room {key}")
+        me = new_person(options["--nickname"])
+        room.join(me)
+        remember(key, me)
+        if as_json:
+            return success(room_owner_key=key)
+        return print(f"Invitation accepted successfully!\nRoom owner key: {key}")
+
+    key = words[0]
+    room = Room(river, key)
+    me = mine.get(key)
+    if not me:
+        fail(f"Room not found: {key}")
+    trouble = room.take_trouble(command.split()[1])
+    if trouble == "refuse":
+        fail("The room refused it")
+
+    if command == "message stream":
+        kinds = options.get("--events", "messages,reactions,deletes").split(",")
+        stream(room, int(options.get("--initial-messages", 0)),
+               [line for kind in kinds for line in KINDS[kind]])
+    elif command == "message list":
+        state = room.state()
+        ids = [i for i, m in state.messages.items() if "garbage" not in m]
+        limit = int(options.get("--limit", 20))
+        print(json.dumps([state.line(None, i) for i in ids[-limit:]]))
+    elif command in ("message send", "message reply"):
+        if trouble == "hang":
+            time.sleep(60)
+        if trouble == "slow":
+            time.sleep(0.5)
+        reply_to = words[1] if command == "message reply" else None
+        message_id = room.write(me, words[-1], reply_to=reply_to)
+        if trouble == "fail but land":
+            fail("Timed out waiting for the node")
+        if trouble == "echo first":
+            time.sleep(0.4)
+        success(message_id=message_id)
+    elif command == "message edit":
+        if not words[1].lstrip("-").isdigit():
+            fail("Invalid message ID (expected integer): invalid digit found in string")
+        room.do("edit", message_id=words[1], author=me["key"], content=words[2])
+        success(action="edit")
+    elif command == "message delete":
+        room.do("delete", message_id=words[1], author=me["key"])
+        success(action="delete")
+    elif command in ("message react", "message unreact"):
+        action = command.split()[1]
+        if words[1] not in room.state().messages:
+            fail("Message not found")
+        room.do(action, message_id=words[1], author=me["key"], emoji=words[2])
+        success(action=action, emoji=words[2])
+    elif command == "member list":
+        print(json.dumps([{"member_id": p["id"], "nickname": p["nickname"],
+                           "verifying_key": p["key"], "invited_by": None}
+                          for p in room.state().members.values()]))
+    elif command == "room leave":
+        del mine[key]
+        mine_path.write_text(json.dumps({"rooms": mine}))
+        success(removed=True, room_id=key)
+    else:
+        fail(f"unrecognized subcommand '{command}'", 2)
+
+
+if __name__ == "__main__":
+    main()

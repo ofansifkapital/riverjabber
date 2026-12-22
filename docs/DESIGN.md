@@ -127,9 +127,10 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **The tests are the feature list.** Each expected behaviour has one, named in
   plain words and written before the code. Until it works it is marked as expected
   to fail (`xfail`, strict), so making it work forces the mark to go.
-- **Two layers.** Quick automated tests use a fake `riverctl`. The lab runs the
-  real chain: a private Prosody, a separate jabber.el and the gateway, with
-  throwaway River identities. It never touches the user's accounts or history.
+- **Two layers.** Quick automated tests start the real gateway between a fake
+  `riverctl` and a stand-in XMPP server, so they outlive a Slidge upgrade. The lab
+  runs the real chain: a private Prosody, a separate jabber.el and the gateway,
+  with throwaway River identities. It never touches the user's accounts or history.
 - **The fake is not evidence.** It is for speed, and for what real River cannot do
   on demand, such as a stuck send. How River behaves is checked on the real chain.
 - **The lab's setup script lives in the repository**; its keys and data do not.
