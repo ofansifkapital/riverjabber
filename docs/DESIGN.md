@@ -33,8 +33,10 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **One person, one machine, loopback only.** This is a personal gateway.
 - **Each XMPP account is a separate River identity**, with the account name as its
   nickname. The user makes several accounts to be several people in River.
-  `riverctl` keeps one identity per room in each data folder, so every account
-  needs its own folder.
+  `riverctl` keeps one identity per room in each data folder, so riverjabber
+  gives every account its own folder and always picks the right one.
+- **Separate identities are not anonymity.** They share one Freenet node. The user
+  accepts this, and uses separate qubes when anonymity matters.
 - **A separate process, not a Prosody module**, so each restarts on its own.
 - **Slidge does the XMPP work.** Earlier versions, on raw slixmpp and through an
   IRC server, needed far more code or more daemons.
@@ -113,7 +115,8 @@ each XMPP account, and Slidge's database in `slidge/`.
 
 - **Names follow riverctl, with dashes for spaces**: `room-list`, `room-create`,
   `invite-accept`, `dm-invite`. Slidge reads only the first word as the command.
-- **If a step fails, show the exact riverctl command** to run by hand.
+- **If a step fails, show the exact riverctl command** to run by hand, including
+  the account's folder.
 
 ### Testing
 
