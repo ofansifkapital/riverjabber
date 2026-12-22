@@ -21,111 +21,12 @@ The architecture:
 
 :  River (Freenet 2.0) ◄──► riverjabber (slidge) ◄──► Prosody ◄──► Your XMPP client
 
-* Prerequisites
+* Status
 
-- A working Freenet node running locally (see https://freenet.org/)
-- ~riverctl~ binary installed at =~/.cargo/bin/riverctl=
-  (download the pre-built binary from
-  https://github.com/freenet/river/releases/latest; set
-  =RIVERCTL_PATH= env var if installed elsewhere)
-- An invite code for the River room you want to join
-  (get one from https://freenet.org/quickstart/)
-
-* Installation
-
-** 1. Install system packages
-
-#+begin_src shell
-sudo apt install prosody/trixie-backports python3-venv -y
-#+end_src
-
-** 2. Create directories
-
-#+begin_src shell
-mkdir --verbose --parents \
-      ~/.config/prosody \
-      ~/.config/prosody/certs \
-      ~/.local/share/prosody \
-      ~/.config/systemd/user \
-      ~/.local/share/riverjabber
-#+end_src
-
-** 3. Deploy Prosody config and service unit
-
-#+begin_src shell
-cp --verbose deploy/prosody.cfg.lua ~/.config/prosody/
-cp --verbose deploy/prosody.service ~/.config/systemd/user/
-#+end_src
-
-** 4. Enable and start Prosody
-
-#+begin_src shell
-systemctl --user daemon-reload
-systemctl --user enable --now prosody.service
-systemctl --user status --no-pager -l prosody.service
-#+end_src
-
-** 5. Create an XMPP user account on your local Prosody
-
-#+begin_src shell
-prosodyctl --verbose --config ~/.config/prosody/prosody.cfg.lua \
-  register myuser localhost "your-password-here"
-#+end_src
-
-Replace ~myuser~ and ~"your-password-here"~ with your desired XMPP
-username and password.
-
-** 6. Set up Python virtual environment and install riverjabber
-
-Create the venv under the data directory (separate from the repo) and
-install riverjabber as an editable package:
-
-#+begin_src shell
-python3 -m venv ~/.local/share/riverjabber/venv
-~/.local/share/riverjabber/venv/bin/pip install -e /path/to/riverjabber/repo
-#+end_src
-
-Replace ~/path/to/riverjabber/repo~ with the actual path to your
-clone of this repository.  The ~-e~ (editable) flag means changes to
-the source code take effect without reinstalling.
-
-** 7. Deploy and start the riverjabber gateway
-
-#+begin_src shell
-cp --verbose deploy/riverjabber.service ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now riverjabber.service
-systemctl --user status --no-pager -l riverjabber.service
-#+end_src
-
-The gateway runs as a user systemd service, starts automatically on
-login, and restarts on failure.  See =deploy/riverjabber.service= for the
-service definition.
-
-** 8. Connect your XMPP client and join your first room
-
-1. Open your XMPP client and log in as ~myuser@localhost~ (the user
-   you registered in step 5), connecting to ~127.0.0.1~, port ~5222~.
-
-2. Start a chat with ~riverjabber.localhost~ (the gateway component).
-
-3. Register with the gateway.  No username or password is needed —
-   registration simply links your XMPP identity to the gateway.
-   For client-specific instructions, see [[*Client Setup Guides][Client Setup Guides]].
-
-4. Send the word ~join~ (no leading slash) to the gateway chat, then
-   enter your River invite code when prompted.
-
-5. Send ~rooms~ to list all joined River rooms, then click the
- ~xmpp:~ link or use your client's join command to open a room.
-
-* Client Setup Guides
-
-Detailed, step-by-step setup guides with screenshots:
-
-- [[file:docs/guides/gajim-setup.org][Gajim]]
-- [[file:docs/guides/jabber-el-setup.org][jabber.el]]
-- Profanity (TODO)
+riverjabber is being ported to Slidge 0.6.0 and the current ~riverctl~.
+*Please do not install it yet:* the current code has known bugs, such as
+repeating your own messages.  Installation instructions will return when
+the port is finished.  The old ones are in git, at commit =7f15edf=.
 
 * Chat commands
 
