@@ -21,7 +21,9 @@ def test_someones_message_arrives_once_under_the_right_name(room, river):
 
 
 @known_bug
-def test_your_message_is_not_doubled_when_you_reenter_the_room(room, river):
+@pytest.mark.parametrize("trouble", [{}, {"send": "echo first"}])
+def test_your_message_is_not_doubled_when_you_reenter_the_room(room, river, trouble):
+    river.make_trouble(**trouble)
     room.say("hello")
     room.leave()
     room.while_away(river.owner, "hi")
@@ -62,6 +64,8 @@ def test_after_a_gateway_restart_you_get_only_what_you_missed_from_others(own_ga
 def test_a_message_that_arrives_late_still_reaches_you_even_if_you_were_offline(room, river):
     river.write(river.owner, "See you at 6", timestamp=ago(minutes=5))
     room.message("See you at 6")
+    room.leave()
+    room.enter()  # jabber.el now asks for what came after this message
     room.leave()
     room.while_away(river.carol, "I'm bringing cake", timestamp=ago(minutes=10))
     room.enter()

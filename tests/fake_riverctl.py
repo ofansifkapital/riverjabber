@@ -43,6 +43,7 @@ class State:
         self.name = ""
         self.private = False
         self.members = {}
+        self.known = {}  # everyone who was ever a member
         self.messages = {}
 
     def apply(self, change):
@@ -50,11 +51,11 @@ class State:
 
     def on_create(self, name, private, owner):
         self.name, self.private = name, private
-        self.members[owner["key"]] = {**owner, "owner": True}
+        self.members[owner["key"]] = self.known[owner["key"]] = owner
         return []
 
     def on_join(self, person):
-        self.members[person["key"]] = person
+        self.members[person["key"]] = self.known[person["key"]] = person
         return [{
             "type": "member_added", "room": self.key, "member": person["id"],
             "member_verifying_key": person["key"], "nickname": person["nickname"],
@@ -72,7 +73,7 @@ class State:
     def on_rename(self, key, nickname):
         person = self.members[key]
         previous = person["nickname"]
-        self.members[key] = {**person, "nickname": nickname}
+        self.members[key] = self.known[key] = {**person, "nickname": nickname}
         return [{
             "type": "nickname_changed", "room": self.key, "member": person["id"],
             "member_verifying_key": key, "previous_nickname": previous,
@@ -117,20 +118,28 @@ class State:
             del reactors[emoji]
         return [self.line("reaction", message_id)]
 
-    def on_garbage(self, text):
-        self.messages[text] = {"garbage": text}
+    def on_garbage(self, text, timestamp):
+        self.messages[text] = {"garbage": text, "timestamp": timestamp}
         return [text]
+
+    def newest(self, count):
+        """The ids of the newest messages, oldest first, by the time they carry."""
+        ids = sorted(self.messages, key=lambda i: datetime.fromisoformat(
+            self.messages[i]["timestamp"]))
+        return ids[-count:]
 
     def line(self, kind, message_id):
         """One message as `message list` (kind None) or the stream shows it."""
         message = self.messages[message_id]
         if "garbage" in message:
             return message["garbage"]
-        author = self.members.get(message["author"], {"id": "GONE", "nickname": "?"})
+        author = self.known[message["author"]]
+        if message["author"] not in self.members:
+            author = {**author, "key": None, "nickname": None}
         reactors = {emoji: [self.members[k]["id"] for k in keys if k in self.members]
                     for emoji, keys in message["reactors"].items()}
         line = {
-            "author": author["id"], "author_verifying_key": message["author"],
+            "author": author["id"], "author_verifying_key": author["key"],
             "message_id": message_id, "nickname": author["nickname"],
             "reactions": {emoji: len(ids) for emoji, ids in reactors.items()},
             "timestamp": message["timestamp"],
@@ -148,7 +157,7 @@ class State:
         original = self.messages.get(message_id)
         if not original:
             return None
-        author = self.members[original["author"]]
+        author = self.known[original["author"]]
         return {"author": author["nickname"], "author_id": author["id"],
                 "message_id": message_id, "preview": original["content"]}
 
@@ -183,6 +192,10 @@ class Room:
                 timestamp=timestamp or now(), reply_to=reply_to)
         return message_id
 
+    def write_garbage(self):
+        """Something the gateway cannot handle."""
+        self.do("garbage", text='{"type": "mess', timestamp=now())
+
     def join(self, person):
         self.do("join", person=person)
         self.write(person, JOINED)
@@ -211,7 +224,7 @@ def success(**details):
     print(json.dumps({"status": "success", **details}), flush=True)
 
 
-def stream(room, initial, kinds):
+def stream(room, initial, kinds, subscribe):
     room.streams.mkdir(exist_ok=True)
     (room.streams / str(os.getpid())).touch()
     changes = room.changes()
@@ -226,9 +239,10 @@ def stream(room, initial, kinds):
             print(json.dumps(line), flush=True)
 
     if initial:
-        for message_id in list(state.messages)[-initial:]:
+        for message_id in state.newest(initial):
             show(state.line("message", message_id))
-    stuck = room.take_trouble("stuck_at_start")
+    # Polling does not have this problem.
+    stuck = room.take_trouble("stuck_at_start") and subscribe
     seen = len(changes)
     while True:
         end = room.take_trouble("stream_ends")
@@ -325,12 +339,13 @@ def main():
     if command == "message stream":
         kinds = options.get("--events", "messages,reactions,deletes").split(",")
         stream(room, int(options.get("--initial-messages", 0)),
-               [line for kind in kinds for line in KINDS[kind]])
+               [line for kind in kinds for line in KINDS[kind]],
+               "--subscribe" in options or "-s" in options)
     elif command == "message list":
         state = room.state()
-        ids = [i for i, m in state.messages.items() if "garbage" not in m]
-        limit = int(options.get("--limit", 20))
-        print(json.dumps([state.line(None, i) for i in ids[-limit:]]))
+        print(json.dumps([state.line(None, i)
+                          for i in state.newest(int(options.get("--limit", 20)))
+                          if "garbage" not in state.messages[i]]))
     elif command in ("message send", "message reply"):
         if trouble == "hang":
             time.sleep(60)

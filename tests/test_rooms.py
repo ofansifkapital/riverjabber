@@ -1,4 +1,4 @@
-from .stand_in import ClientRoom, known_bug, not_built, wait_for
+from .stand_in import ACCEPT, LIST, ClientRoom, known_bug, not_built, wait_for
 
 
 @not_built
@@ -31,7 +31,7 @@ def test_room_create_and_room_create_private_make_such_a_room(alice, shared_gate
 
 @not_built
 def test_a_failed_command_shows_the_exact_riverctl_command_to_run(alice):
-    answer = alice.command("join invitation-broken")
+    answer = alice.command(f"{ACCEPT} invitation-broken")
     assert "invite accept invitation-broken" in answer
     assert "--config-dir" in answer
 
@@ -39,7 +39,7 @@ def test_a_failed_command_shows_the_exact_riverctl_command_to_run(alice):
 def test_closing_a_chat_does_not_leave_the_room(room, river):
     room.leave()
     river.write(river.owner, "hello")
-    assert river.key in room.client.command("rooms")
+    assert river.key in room.client.command(LIST)
     room.enter()
     room.message("hello")
 
@@ -48,10 +48,11 @@ def test_leave_group_stops_the_room_and_forgets_it_on_your_side(own_gateway):
     river = own_gateway.new_river_room()
     alice = own_gateway.client("alice")
     alice.join(river)
+    assert river.key in alice.command(LIST)
     for answer in ("leave-group", "0", "yes"):
         alice.command(answer)
     assert wait_for(lambda: not own_gateway.streams(river))
-    assert river.key not in alice.command("rooms")
+    assert river.key not in alice.command(LIST)
 
 
 @known_bug

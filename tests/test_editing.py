@@ -1,3 +1,5 @@
+import pytest
+
 from .stand_in import known_bug, not_built, wait_for
 
 
@@ -39,8 +41,9 @@ def test_an_edit_river_refuses_is_not_shown_as_done(room, river):
     message = room.say("one")
     room.settle()
     river.make_trouble(edit="refuse")
+    before = len(room.client.inbox)
     room.edit(message, "ONE")
-    assert wait_for(lambda: [e for e in room.client.inbox if e.get("type") == "error"])
+    assert wait_for(lambda: [e for e in room.client.inbox[before:] if e.get("type") == "error"])
     room.settle()
     assert room.texts() == ["one"]
 
@@ -55,10 +58,11 @@ def test_someones_deletion_removes_the_message(room, river):
 
 
 @not_built
-def test_your_deletion_removes_it_in_river(room):
+@pytest.mark.parametrize("how", ["moderate", "delete"])
+def test_your_deletion_removes_it_in_river(room, how):
     message = room.say("oops")
     room.settle()
-    room.delete(message)
+    getattr(room, how)(message)
     assert wait_for(lambda: not room.in_river("oops"), 1)
 
 

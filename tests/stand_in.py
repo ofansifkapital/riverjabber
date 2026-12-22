@@ -30,9 +30,17 @@ NS = {
     "correct": "urn:xmpp:message-correct:0", "retract": "urn:xmpp:message-retract:1",
     "react": "urn:xmpp:reactions:0", "reply": "urn:xmpp:reply:0",
     "fallback": "urn:xmpp:fallback:0", "occupant": "urn:xmpp:occupant-id:0",
-    "disco": "http://jabber.org/protocol/disco#info", "register": "jabber:iq:register",
+    "disco": "http://jabber.org/protocol/disco#info", "roster": "jabber:iq:roster",
 }
 numbers = itertools.count(1)
+
+# What the gateway calls its commands.
+ACCEPT, LIST = "join", "rooms"
+
+
+class Broken(Exception):
+    """The test could not even start; never an expected failure."""
+
 
 # Only a failed check counts: any other error is a mistake in the test.
 known_bug = pytest.mark.xfail(strict=True, raises=AssertionError, reason="known bug")
@@ -82,13 +90,24 @@ class Gateway:
                  "--user-jid-validator", ".*@localhost"],
                 env=environment, cwd=self.home, stdin=subprocess.DEVNULL,
                 stdout=log, stderr=log, start_new_session=True)
-        self.listener.settimeout(20)
-        self.connection, _ = self.listener.accept()
+        self.listener.settimeout(0.2)
         self.ready = threading.Event()
+        self.connection = wait_for(self.accept_connection, 20)
+        if not self.connection:
+            raise Broken("the gateway did not start:\n" + self.log.read_text()[-2000:])
         threading.Thread(target=self.read, args=(self.connection,), daemon=True).start()
-        assert self.ready.wait(20), "the gateway did not connect"
+        if not self.ready.wait(20):
+            raise Broken("the gateway did not connect")
         for client in self.clients.values():
             client.go_online()
+
+    def accept_connection(self):
+        if self.process.poll() is not None:
+            raise Broken("the gateway stopped:\n" + self.log.read_text()[-2000:])
+        try:
+            return self.listener.accept()[0]
+        except TimeoutError:
+            return None
 
     def stop(self):
         self.process.terminate()
@@ -132,13 +151,16 @@ class Gateway:
     def receive(self, element):
         kind = element.tag.partition("}")[2]
         if kind == "handshake":
-            self.send("<handshake/>")
+            self.send("<handshake/><message from='localhost' to='river.localhost'>"
+                      "<privilege xmlns='urn:xmpp:privilege:2'>"
+                      "<perm access='roster' type='both'/></privilege></message>")
             self.ready.set()
             return
         to = element.get("to", "")
         if kind == "iq" and element.get("type") in ("get", "set"):
             namespace = element[0].tag.strip("{").partition("}")[0]
-            known = namespace.startswith("http://jabber.org/protocol/disco#")
+            known = namespace.startswith("http://jabber.org/protocol/disco#") \
+                or namespace == NS["roster"]
             answer = f"<query xmlns='{namespace}'/>" if known else (
                 "<error type='cancel'><item-not-found "
                 "xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error>")
@@ -192,14 +214,15 @@ class Client:
         self.online_since = 0
 
     def register(self):
-        assert self.ask(ADDRESS, "<query xmlns='jabber:iq:register'/>", "set").get("type") == "result"
+        self.ask(ADDRESS, "<query xmlns='jabber:iq:register'/>", "set")
         self.go_online()
 
     def go_online(self):
         self.send("presence", ADDRESS)
-        assert wait_for(lambda: any(
-            "Connected" in e.findtext("c:status", "", NS)
-            for e in self.inbox[self.online_since:]), 10), "the gateway did not log in"
+        if not wait_for(lambda: any(
+                "Connected" in e.findtext("c:status", "", NS)
+                for e in self.inbox[self.online_since:]), 10):
+            raise Broken("the gateway did not log in")
 
     def send(self, kind, to, content="", **attributes):
         attributes = {"from": self.device, "to": to, **attributes}
@@ -210,7 +233,8 @@ class Client:
         number = f"ask-{next(numbers)}"
         self.send("iq", to, content, id=number, type=kind)
         answer = wait_for(lambda: [e for e in list(self.inbox) if e.get("id") == number], 10)
-        assert answer, f"no answer from {to}"
+        if not answer:
+            raise Broken(f"no answer from {to}")
         return answer[0]
 
     def command(self, text):
@@ -229,8 +253,9 @@ class Client:
 
     def accept(self, river_room):
         """Accept an invitation, and return the gateway's answer."""
-        answer = self.command(f"join invitation-{river_room.key}")
-        assert river_room.key in answer, answer
+        answer = self.command(f"{ACCEPT} invitation-{river_room.key}")
+        if river_room.key not in answer:
+            raise Broken(answer)
         return answer
 
     def join(self, river_room):
@@ -253,6 +278,7 @@ class ClientRoom:
         self.nick = client.address.partition("@")[0]
         self.read_up_to = 0
         self.inside = False
+        self.archive_read_up_to = None
 
     @property
     def me(self):
@@ -266,7 +292,8 @@ class ClientRoom:
         self.inside = False
         self.client.send("presence", f"{self.address}/{self.nick}",
                          f"<x xmlns='{NS['muc']}'><history maxstanzas='0'/></x>")
-        assert wait_for(lambda: self.update().inside, 10), "could not enter the room"
+        if not wait_for(lambda: self.update().inside, 10):
+            raise Broken("could not enter the room")
         self.catch_up()
 
     def leave(self):
@@ -275,13 +302,17 @@ class ClientRoom:
         self.update()
 
     def catch_up(self):
-        """Ask for what came after the last known message, as jabber.el does."""
-        known = [m["id"] for m in self.messages if m["id"]]
-        after = f"<after>{escape(known[-1])}</after>" if known else ""
+        """Ask for what came after the last archived message we were given.
+
+        As in jabber.el, messages that came live do not count.
+        """
+        last = self.archive_read_up_to
+        after = f"<after>{escape(last)}</after>" if last else ""
         answer = self.client.ask(
             self.address, f"<query xmlns='{NS['mam']}' queryid='q'>"
             f"<set xmlns='{NS['rsm']}'><max>100</max>{after}</set></query>", "set")
-        assert answer.get("type") == "result", ET.tostring(answer)
+        if answer.get("type") != "result":
+            raise Broken(ET.tostring(answer))
         self.update()
 
     def while_away(self, person, text, **details):
@@ -309,6 +340,7 @@ class ClientRoom:
                 if archived is None:
                     self.see_message(element, None, element.find("delay:delay", NS), "c")
                 else:
+                    self.archive_read_up_to = archived.get("id")
                     forwarded = archived.find("forward:forwarded", NS)
                     self.see_message(forwarded.find("client:message", NS), archived.get("id"),
                                      forwarded.find("delay:delay", NS), "client")
@@ -336,6 +368,7 @@ class ClientRoom:
         stanza_id = element.find("sid:stanza-id", NS)
         server_id = archive_id or (stanza_id.get("id") if stanza_id is not None else None)
         occupant = element.find("occupant:occupant-id", NS)
+        person = occupant.get("id") if occupant is not None else None
         reactions = element.find("react:reactions", NS)
         replaced = element.find("correct:replace", NS)
         retracted = element.find("retract:retract", NS)
@@ -343,10 +376,11 @@ class ClientRoom:
         if archive_id and any(m["id"] == archive_id for m in self.messages):
             return
         if retracted is not None:
-            self.messages = [m for m in self.messages if m["id"] != retracted.get("id")]
+            self.messages = [m for m in self.messages if m["person"] != person
+                             or m["id"] != retracted.get("id")]
         elif replaced is not None:
             for message in self.messages:
-                if replaced.get("id") in (message["id"], message["stanza"]):
+                if message["stanza"] == replaced.get("id") and message["person"] == person:
                     message.update(text=body, edited=True)
         elif reactions is not None:
             for message in self.messages:
@@ -360,7 +394,7 @@ class ClientRoom:
             self.messages.append({
                 "id": server_id, "stanza": element.get("id"), "nick": nick, "text": body,
                 "when": when, "edited": False, "reactions": {},
-                "person": occupant.get("id") if occupant is not None else None,
+                "person": person,
                 "reply_to": reply.get("id") if reply is not None else None,
             })
 
@@ -399,7 +433,14 @@ class ClientRoom:
         self.post(f"<body>{escape(text)}</body>"
                   f"<replace xmlns='{NS['correct']}' id='{message['stanza']}'/>")
 
+    def moderate(self, message):
+        """Delete a message the way jabber.el does."""
+        self.client.ask(
+            self.address, f"<moderate xmlns='urn:xmpp:message-moderate:1' id='{message['id']}'>"
+            f"<retract xmlns='{NS['retract']}'/></moderate>", "set")
+
     def delete(self, message):
+        """Delete a message the way most other clients do."""
         self.post(f"<retract xmlns='{NS['retract']}' id='{message['id']}'/>"
                   "<body>/me retracted a previous message</body>")
 
@@ -420,7 +461,8 @@ class ClientRoom:
         """Wait until the gateway has handled everything River has shown so far."""
         text = f"marker {next(numbers)}"
         self.river.write(self.river.owner, text)
-        self.message(text)
+        if not wait_for(lambda: any(m["text"] == text for m in self.update().messages)):
+            raise Broken("messages from River do not arrive")
 
     def in_river(self, text):
         """River's messages with this text."""

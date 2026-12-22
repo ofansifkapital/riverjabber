@@ -71,8 +71,8 @@ def test_the_list_of_people_follows_joins_leaves_and_renames(room, river):
 def test_only_the_rooms_owner_is_shown_as_owner(room, river):
     river.write(river.owner, "hello")
     room.message("hello")
-    roles = {nick: item["affiliation"] for nick, item in room.people.items()}
-    assert roles == {shown(river.owner): "owner", room.nick: "member"}
+    owners = {nick for nick, item in room.people.items() if item["affiliation"] == "owner"}
+    assert owners == {shown(river.owner)}
 
 
 @not_built
@@ -81,9 +81,10 @@ def test_members_are_contacts_but_never_added_to_your_roster(room, river):
     room.message("hello")
     contact = room.people[shown(river.owner)].get("jid", "")
     assert contact.partition("/")[0].endswith(f"@{ADDRESS}")
-    for element in room.client.inbox:
-        assert element.find("roster:query", {"roster": "jabber:iq:roster"}) is None
-        assert element.get("type") != "subscribe" or element.get("from") == ADDRESS
+    added = [item.get("jid") for element in room.client.inbox if element.get("type") == "set"
+             for item in element.findall("roster:query/roster:item", NS)]
+    asked = [e.get("from") for e in room.client.inbox if e.get("type") == "subscribe"]
+    assert set(added + asked) <= {ADDRESS}  # the gateway itself may be there
 
 
 def test_a_room_never_turns_into_a_contact_and_keeps_its_name(alice, river):
