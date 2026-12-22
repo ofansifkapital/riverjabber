@@ -63,6 +63,10 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Replay only what the client is missing.** A River room keeps its newest 100
   messages unless its owner sets another limit, so a long outage can lose some.
   Accepted.
+- **Slidge's archive has no time limit.** By default Slidge drops messages after 7
+  days (read in the source), so a client away for longer would miss some.
+- **A deletion hides the message but does not erase it.** jabber.el shows that it
+  was deleted, and the local databases keep the text.
 - **Switching from the July version must not duplicate history.** Contacts change
   the sender id that jabber.el compares, so replayed old messages could be stored
   again (read in the source, not seen). Remove the old River chats from a copy of
@@ -115,6 +119,8 @@ each XMPP account, and Slidge's database in `slidge/`.
 
 - **Names follow riverctl, with dashes for spaces**: `room-list`, `room-create`,
   `invite-accept`, `dm-invite`. Slidge reads only the first word as the command.
+- **A private room has its own command**, `room-create-private`, so there are no
+  options to remember. Everything after either command is the room's name.
 - **If a step fails, show the exact riverctl command** to run by hand, including
   the account's folder.
 
@@ -123,9 +129,12 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **The tests are the feature list.** Each expected behaviour has one, named in
   plain words and written before the code. Until it works it is marked as expected
   to fail (`xfail`, strict), so making it work forces the mark to go.
-- **Two layers.** Quick automated tests use a fake `riverctl`. The lab runs the
-  real chain: a private Prosody, a separate jabber.el and the gateway, with
-  throwaway River identities. It never touches the user's accounts or history.
+- **Two layers.** Quick automated tests start the real gateway between a fake
+  `riverctl` and a stand-in XMPP server, so they outlive a Slidge upgrade. The lab
+  runs the real chain: a private Prosody, a separate jabber.el and the gateway,
+  with throwaway River identities. It never touches the user's accounts or history.
+- **The fake is not evidence.** It is for speed, and for what real River cannot do
+  on demand, such as a stuck send. How River behaves is checked on the real chain.
 - **The lab's setup script lives in the repository**; its keys and data do not.
 
 ### Rooms

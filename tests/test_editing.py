@@ -1,0 +1,86 @@
+import pytest
+
+from .stand_in import known_bug, not_built, wait_for
+
+
+def test_someones_edit_changes_the_original_message(room, river):
+    number = river.write(river.owner, "Dinner at 7")
+    room.message("Dinner at 7")
+    river.do("edit", message_id=number, author=river.owner["key"], content="Dinner at 8")
+    room.message("Dinner at 8")
+    assert room.texts() == ["Dinner at 8"]
+
+
+def test_your_edit_changes_the_right_message(room):
+    first = room.say("one")
+    room.settle()
+    room.say("two")
+    room.settle()
+    room.edit(first, "ONE")
+    assert wait_for(lambda: room.in_river("ONE"))
+    assert not room.in_river("one") and room.in_river("two")
+    room.settle()
+    assert room.texts() == ["ONE", "two"]
+
+
+@known_bug
+def test_your_edit_changes_the_right_message_even_if_river_was_quicker(room, river):
+    river.make_trouble(send="echo first")
+    first = room.say("one")
+    room.settle()
+    river.make_trouble(send="echo first")
+    room.say("two")
+    room.settle()
+    room.edit(first, "ONE")
+    wait_for(lambda: room.in_river("ONE"), 1)
+    assert room.in_river("ONE") and room.in_river("two") and not room.in_river("one")
+
+
+@known_bug
+def test_an_edit_river_refuses_is_not_shown_as_done(room, river):
+    message = room.say("one")
+    room.settle()
+    river.make_trouble(edit="refuse")
+    before = len(room.client.inbox)
+    room.edit(message, "ONE")
+    assert wait_for(lambda: [e for e in room.client.inbox[before:] if e.get("type") == "error"])
+    room.settle()
+    assert room.texts() == ["one"]
+
+
+@not_built
+def test_someones_deletion_removes_the_message(room, river):
+    number = river.write(river.owner, "oops")
+    room.message("oops")
+    river.do("delete", message_id=number, author=river.owner["key"])
+    room.settle()
+    assert room.texts() == []
+
+
+@not_built
+@pytest.mark.parametrize("how", ["moderate", "delete"])
+def test_your_deletion_removes_it_in_river(room, how):
+    message = room.say("oops")
+    room.settle()
+    getattr(room, how)(message)
+    assert wait_for(lambda: not room.in_river("oops"), 1)
+
+
+@not_built
+def test_someones_reply_is_linked_to_the_original(room, river):
+    number = river.write(river.owner, "Tea or coffee?")
+    original = room.message("Tea or coffee?")
+    river.write(river.carol, "Tea", reply_to=number)
+    room.settle()
+    reply = room.update().messages[-2]  # the last one is a marker
+    assert reply["text"].endswith("Tea")
+    assert reply["reply_to"] == original["id"]
+
+
+@not_built
+def test_your_reply_arrives_in_river_as_a_reply(room, river):
+    number = river.write(river.owner, "Tea or coffee?")
+    room.reply(room.message("Tea or coffee?"), "Tea")
+    assert wait_for(lambda: len(river.state().messages) == 5)
+    reply = list(river.state().messages.values())[-1]
+    assert (reply["content"], reply["reply_to"]) == ("Tea", number)
