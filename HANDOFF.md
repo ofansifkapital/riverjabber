@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: d8f35f9
+Written on commit: b1e91cc
 Date: 2026-12-22
 Branch: `claude/july-decisions`, to be merged by the user; then start a new one
 
@@ -24,7 +24,7 @@ fixing its message bugs. **No gateway code has changed yet.**
 4. One `riverctl` folder per XMPP account. Today all accounts share one, so a second
    account cannot join a room the first is in.
 5. Echoes, order, losses and timestamps
-6. Members as contacts. First decide how to build an address from a River key.
+6. Members as contacts, with their real roles. First decide how to build an address from a River key.
    Check that jabber.el copes when the room changes the user's name.
 7. Reactions, and standard replies
 8. DMs, after a design session. The tag `archive/dm-bridging`
@@ -32,9 +32,8 @@ fixing its message bugs. **No gateway code has changed yet.**
 
 ## Waiting for the user
 
-- The user's role in a room. Today it is always the highest. matridge and
-  slidgnal copy the real one, and we suggest the same: River's room owner is the
-  owner, everyone else an ordinary participant.
+- Who handles several identities? We suggest riverjabber does, with one folder per
+  XMPP account, and DESIGN.md says so. The user has not confirmed it yet.
 
 ## Not tested yet
 
