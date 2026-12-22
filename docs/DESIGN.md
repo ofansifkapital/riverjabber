@@ -120,8 +120,9 @@ each XMPP account, and Slidge's database in `slidge/`.
 
 ### Testing
 
-- **Write the test before the fix or feature.** Known bugs are tests marked as
-  expected to fail (`xfail`, strict), so fixing one forces the mark to go.
+- **The tests are the feature list.** Each expected behaviour has one, named in
+  plain words and written before the code. Until it works it is marked as expected
+  to fail (`xfail`, strict), so making it work forces the mark to go.
 - **Two layers.** Quick automated tests use a fake `riverctl`. The lab runs the
   real chain: a private Prosody, a separate jabber.el and the gateway, with
   throwaway River identities. It never touches the user's accounts or history.
