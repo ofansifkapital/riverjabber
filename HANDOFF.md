@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: b1e91cc
+Written on commit: 807af1a
 Date: 2026-12-22
 Branch: `claude/july-decisions`, to be merged by the user; then start a new one
 
@@ -32,8 +32,7 @@ fixing its message bugs. **No gateway code has changed yet.**
 
 ## Waiting for the user
 
-- Who handles several identities? We suggest riverjabber does, with one folder per
-  XMPP account, and DESIGN.md says so. The user has not confirmed it yet.
+Nothing right now.
 
 ## Not tested yet
 
