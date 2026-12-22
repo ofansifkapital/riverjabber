@@ -1,49 +1,45 @@
 # Handoff
 
-Written on commit: 0062c80
-Date: 2026-12-22
-Branch: `claude/feature-tests`, to be merged by the user; then start a new one
+Written on commit: 33f9d5c
+Date: 2026-12-23
+Branch: `claude/feature-tests`, for the user to merge; then start a new one
 
 ## What we are doing
 
 Porting riverjabber to Slidge 0.6.0 and the current `riverctl` in one step, then
-fixing its message bugs. **No gateway code has changed yet.** The user approved
-the feature list, and it is now tests; `pytest -rx` shows what is still missing.
+fixing its message bugs. **No gateway code has changed yet.** The approved feature
+list is now tests, reviewed and corrected; `pytest -rx` shows what is missing.
 
 ## Next steps, in order
 
-1. **Act on the fresh agent's review of the tests**, if this line is still here.
-2. **Port to Slidge 0.6.0.** It does not import there yet. Done when
+1. **Port to Slidge 0.6.0.** It does not import there yet. Done when
    `pyproject.toml` asks for Slidge 0.6.0 and Python 3.13, and the tests and the
    lab pass. Trap: 0.6.0 fills participants only once per room, so the stream
    must not start in `fill_participants()`. Fix the room links, and rename the
-   commands here, in `lab/lab.py` and in `tests/stand_in.py`. Cut long comments
-   and `ADR-0xx` mentions. Then write new, short install instructions and service
-   files; the old ones are at `7f15edf`.
-3. One `riverctl` folder per XMPP account.
-4. Echoes, order, losses and timestamps, with the stuck first message and the
-   7-day archive. Using River's time makes late messages disappear, because
-   Slidge catches up by time: solve both together. Ask the user to install
+   commands here, in `lab/lab.py` and in `tests/stand_in.py`.
+   Make the code smaller: one helper to run `riverctl`, small functions instead
+   of `handle_stream`, short comments, no `ADR-0xx`, no needless new files.
+   Then write short install instructions and service files; old ones: `7f15edf`.
+2. One `riverctl` folder per XMPP account.
+3. Echoes, order, losses and timestamps, the stuck first message and the 7-day
+   archive. With River's time, a late message is lost if the client has already
+   caught up past a newer one: solve both together. Ask the user to install
    `faketime` in the template, to see if real River delivers late messages.
    After a refused edit, send the old text again: jabber.el does not undo it.
-5. Members as contacts, with real roles. First decide how to build an address
+4. Members as contacts, with real roles. First decide how to build an address
    from a River key. Check that jabber.el copes when the room changes the user's
    name; `lab/lab.py` expects `alice` until then. Renames are low priority.
-6. Reactions, standard replies and deletions
-7. DMs, after a design session. The tag `archive/dm-bridging` holds untested July
+5. Reactions, standard replies and deletions. jabber.el deletes through
+   moderation (`on_moderate`).
+6. DMs, after a design session. The tag `archive/dm-bridging` holds untested July
    work; its `dm send` and `dm list` wrappers are reusable.
-8. Profanity as a second client in the lab: join, send, receive, no doubles.
+7. Profanity as a second client in the lab: join, send, receive, no doubles.
 
 While fixing the main bugs, add checks for them to the lab.
 
-## Waiting for the user
-
-Nothing right now.
-
 ## Not tested yet
 
-Private rooms, busy rooms, and whether the user's old River memberships still
-exist.
+Private rooms, busy rooms, and whether the user's old River memberships exist.
 
 ## On this machine only
 
