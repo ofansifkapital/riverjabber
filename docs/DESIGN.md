@@ -119,6 +119,8 @@ each XMPP account, and Slidge's database in `slidge/`.
 
 - **Names follow riverctl, with dashes for spaces**: `room-list`, `room-create`,
   `invite-accept`, `dm-invite`. Slidge reads only the first word as the command.
+- **A private room has its own command**, `room-create-private`, so there are no
+  options to remember. Everything after either command is the room's name.
 - **If a step fails, show the exact riverctl command** to run by hand, including
   the account's folder.
 

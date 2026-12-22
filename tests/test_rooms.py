@@ -21,12 +21,12 @@ def test_room_links_work_whatever_address_the_gateway_has(alice, river):
 
 
 @not_built
-def test_room_create_makes_a_public_or_private_room(alice, shared_gateway):
-    alice.command("room-create Dogs")
-    alice.command("room-create --private Secrets")
-    dogs, secrets = map(shared_gateway.river_room, ("Dogs", "Secrets"))
-    assert dogs and not dogs.private
-    assert secrets and secrets.private
+def test_room_create_and_room_create_private_make_such_a_room(alice, shared_gateway):
+    alice.command("room-create Dog walkers")
+    alice.command("room-create-private Birthday plans")
+    public, private = map(shared_gateway.river_room, ("Dog walkers", "Birthday plans"))
+    assert public and not public.private
+    assert private and private.private
 
 
 @not_built
