@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: c7cc117
+Written on commit: 99376f0
 Date: 2026-12-22
 Branch: `claude/project-refresh`
 
