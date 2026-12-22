@@ -37,12 +37,14 @@ in the code, not run.
 6. **DMs.** Short exchanges use in-room DMs, checked by the gateway itself; the
    manual `check-dms` goes. Longer talks use a private room for two, which is an
    ordinary room. Details wait for a separate session.
-7. **Command names follow riverctl.** Today's `join` becomes `invite accept`, and
-   `rooms` becomes `room list`. riverctl's own `room join` is a different
-   command. Whether Slidge accepts two-word names is unchecked.
+7. **Command names follow riverctl, with dashes for spaces:** `room-list`,
+   `room-create`, `invite-accept`, `dm-invite`. Slidge reads only the first word
+   as the command, and its own commands use dashes too. [source] Today's `join`
+   becomes `invite-accept`, because riverctl's `room join` is a different
+   command. Today's `rooms` becomes `room-list`.
 8. **Private rooms** are created from riverjabber with the matching commands
-   (`room create --private`, `dm invite`). If a step fails, show the exact
-   riverctl command to run by hand.
+   (`room-create`, then `dm-invite`). If a step fails, show the exact riverctl
+   command to run by hand.
 9. **Replay** delivers only what the client is missing.
 10. **Reactions made before the gateway started** get their names from one
     `message list` request per stream start.
