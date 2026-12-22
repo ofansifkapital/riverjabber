@@ -79,7 +79,7 @@ def show(room, event):
         return
 
     known = room.has_message(message_id)
-    if known and (not event["edited"] or is_shown(room, message_id, event["content"])):
+    if known and (not event["edited"] or is_shown(room, event)):
         return  # the echo of our own message, or a replay
     person = room.person(event["author"], event["nickname"])
     text = event["content"]
@@ -97,17 +97,20 @@ def show(room, event):
             person.react(message_id, event["reactions"])
 
 
-def is_shown(room, message_id, content):
+def is_shown(room, event):
     """Whether the client already shows this version of an edited message."""
+    message_id, content = event["message_id"], event["content"]
     echoes = room.expected_echoes(message_id)
     if content in echoes:
         del echoes[:echoes.index(content) + 1]  # riverctl can skip some
-        return True
-    shown = room.archive.newest_text(message_id)
-    # The quote changes when the original does, so it does not count.
-    without_quote = re.sub(r"\A(> .*\n)+\n", "", shown)
+        if echoes:
+            return True  # and a newer edit, which is still to come
+    shown = [room.archive.newest_text(message_id)]
+    if event["type"] == "message":
+        # A replay, not a new edit. Its quote changes when the original does.
+        shown.append(re.sub(r"\A(> .*\n)+\n", "", shown[0]))
     stored = strip_illegal_chars(content, "\N{REPLACEMENT CHARACTER}")  # as Slidge does
-    return stored.strip() in (shown.strip(), without_quote.strip())
+    return stored.strip() in [text.strip() for text in shown]
 
 
 def time_of(event):

@@ -100,6 +100,34 @@ def test_someones_reply_quotes_the_original(room, river):
     room.message("> Tea or coffee?\n\nTea")
 
 
+def test_the_last_edit_wins_even_if_the_check_of_the_one_before_failed(room, river):
+    message = room.say("zero")
+    room.settle()
+    river.make_trouble(list="refuse")
+    room.edit(message, "one")
+    room.edit(message, "two")
+    assert wait_for(lambda: room.in_river("two"))
+    room.settle()
+    assert room.texts() == ["two"]
+
+
+def test_your_edit_wins_over_an_earlier_one_from_another_river_client(room, river):
+    message = room.say("zero")
+    room.settle()
+    river.do("edit", message_id=message["id"], author=room.me["key"], content="from the web")
+    room.edit(message, "from here")
+    assert wait_for(lambda: room.in_river("from here"))
+    room.settle()
+    assert room.texts() == ["from here"]
+
+
+def test_someone_can_remove_a_quote_they_typed(room, river):
+    number = river.write(river.owner, "> wrong\n\nI agree")
+    room.message("> wrong\n\nI agree")
+    river.do("edit", message_id=number, author=river.owner["key"], content="I agree")
+    room.message("I agree")
+
+
 def test_an_edited_reply_keeps_its_quote_when_the_original_is_gone(own_gateway):
     river = own_gateway.new_river_room()
     room = own_gateway.client("alice").join(river)
