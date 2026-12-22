@@ -50,7 +50,11 @@ raise the limit without asking. Create no other planning, status or diary files.
 
 ## Git
 
-- Never commit to `master`, merge, or push. The user does that.
+- Work only in the local clone. Never contact the remote: no `fetch`, `pull`,
+  `push` or `ls-remote`. It opens a permission dialog on the user's screen. If you
+  need something from the remote, ask.
+- Never commit to `master` or merge into it. The user does that, with a merge
+  commit. Local branches are yours to create and change freely.
 - Branch: `<agent>/<topic>`, for example `claude/slidge-port`.
 - One logical change per commit, with the tests passing.
 - Conventional Commits: `type(scope): summary`. In the body, wrapped at about 76
