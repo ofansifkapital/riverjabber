@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: 5fdf150
+Written on commit: c7cc117
 Date: 2026-12-22
 Branch: `claude/project-refresh`
 
@@ -19,14 +19,15 @@ finished and the old documents are gone. **No gateway code has changed yet.**
 3. **Port to Slidge 0.6.0.** It does not import there yet. Done when
    `pyproject.toml` asks for Slidge 0.6.0 and Python 3.13, the tests pass, and
    the lab check passes. Trap: 0.6.0 fills participants only once per room, so the
-   stream must no longer start in `fill_participants()`. Replace the `ADR-0xx`
-   mentions in code comments along the way.
+   stream must no longer start in `fill_participants()`. Cut the long
+   comments and their `ADR-0xx` mentions along the way. Then write new, short
+   install instructions and service files; the old ones are at `7f15edf`.
 4. Echoes, order, losses and timestamps
 5. Members as contacts. First decide how to build an address from a River key.
    Check that jabber.el copes when the room changes the user's name.
 6. Reactions
-7. DMs, after a design session. `origin/hermes/implement-dm-bridging` holds
-   untested July work; its `dm send` and `dm list` wrappers are reusable.
+7. DMs, after a design session. The tag `archive/dm-bridging`
+   holds untested July work; its `dm send` and `dm list` wrappers are reusable.
 
 ## Waiting for the user
 
