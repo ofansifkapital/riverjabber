@@ -1,5 +1,8 @@
 # Orientation: where riverjabber stands (December 2026)
 
+> Later decisions and live results are in
+> [04-review-and-decisions.md](04-review-and-decisions.md), which takes precedence.
+
 Written 2026-12-22, after about five months without work on the project.
 Read this first. The options and trade-offs are in
 [02-strategy.md](02-strategy.md); the evidence for the message bugs is in

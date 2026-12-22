@@ -1,5 +1,8 @@
 # Strategy: options to decide together (December 2026)
 
+> Later decisions and live results are in
+> [04-review-and-decisions.md](04-review-and-decisions.md), which takes precedence.
+
 Read [01-orientation.md](01-orientation.md) first. This document proposes; it
 decides nothing. The labels **[run]**, **[source]** and **[unverified]** mean the
 same as there. **[live]** means tested with a real Freenet node and riverctl

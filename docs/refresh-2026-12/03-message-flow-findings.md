@@ -1,5 +1,8 @@
 # Message flow findings (December 2026)
 
+> Later decisions and live results are in
+> [04-review-and-decisions.md](04-review-and-decisions.md), which takes precedence.
+
 Evidence for the echo, loss and reaction bugs in
 [01-orientation.md](01-orientation.md).
 
