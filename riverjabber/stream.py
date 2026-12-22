@@ -3,13 +3,15 @@
 import asyncio
 import json
 import logging
+import re
 from datetime import UTC, datetime
 from subprocess import PIPE
+from textwrap import indent
 
 from slidge.util import strip_illegal_chars
 
 from .riverctl import command
-from .settings import CATCH_UP_DELAY, INITIAL_MESSAGES, RECONNECT_DELAY
+from .settings import CATCH_UP_DELAYS, INITIAL_MESSAGES, RECONNECT_DELAY
 
 log = logging.getLogger(__name__)
 
@@ -48,14 +50,15 @@ async def catch_up(session, room_id):
 
     Its stream shows them only with the next change in the room, or after 5 minutes.
     """
-    await asyncio.sleep(CATCH_UP_DELAY)
-    room = session.rooms.get(room_id)
-    try:
-        async with room.sending():
-            for message in await room.newest_messages():
-                deliver(session, room_id, json.dumps({"type": "message", **message}))
-    except Exception:
-        log.exception("Cannot look for missed messages in room %s", room.key)
+    for delay in CATCH_UP_DELAYS:
+        await asyncio.sleep(delay)
+        room = session.rooms.get(room_id)
+        try:
+            async with room.sending():
+                for message in await room.newest_messages():
+                    deliver(session, room_id, json.dumps({"type": "message", **message}))
+        except Exception:
+            log.exception("Cannot look for missed messages in room %s", room.key)
 
 
 def deliver(session, room_id, line):
@@ -76,16 +79,15 @@ def show(room, event):
         return
 
     known = room.has_message(message_id)
-    if known and not event["edited"]:
+    if known and (not event["edited"] or is_shown(room, message_id, event["content"])):
         return  # the echo of our own message, or a replay
     person = room.person(event["author"], event["nickname"])
     text = event["content"]
     if event["reply_to"]:
-        text = f"> {event['reply_to']['preview']}\n\n{text}"
-    text = strip_illegal_chars(text, "\N{REPLACEMENT CHARACTER}")  # as Slidge stores it
+        quote = indent(event["reply_to"]["preview"], "> ", lambda line: True)
+        text = f"{quote}\n\n{text}"
     if known:
-        if text != room.archive.newest_text(message_id):
-            person.correct(message_id, text)
+        person.correct(message_id, text)
     elif text == "joined the room":
         room.get_system_participant().send_text(
             f"{person.nickname}: {text}", message_id, when=time_of(event))
@@ -93,6 +95,19 @@ def show(room, event):
         person.send_text(text, message_id, when=time_of(event))
         if event["reactions"]:
             person.react(message_id, event["reactions"])
+
+
+def is_shown(room, message_id, content):
+    """Whether the client already shows this version of an edited message."""
+    echoes = room.expected_echoes(message_id)
+    if content in echoes:
+        del echoes[:echoes.index(content) + 1]  # riverctl can skip some
+        return True
+    shown = room.archive.newest_text(message_id)
+    # The quote changes when the original does, so it does not count.
+    without_quote = re.sub(r"\A(> .*\n)+\n", "", shown)
+    stored = strip_illegal_chars(content, "\N{REPLACEMENT CHARACTER}")  # as Slidge does
+    return stored.strip() in (shown.strip(), without_quote.strip())
 
 
 def time_of(event):

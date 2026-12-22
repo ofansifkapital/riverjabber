@@ -52,10 +52,15 @@ class Archive(MessageArchive):
     def newest_text(self, message_id):
         """What a River message says after its last edit, or None if we do not have it."""
         message = ArchivedMessage
-        edits = f"--slidge--correct--%--{message_id}"  # how Slidge names them
+        here = select(message).where(message.room_id == self.room.id)
         with self.new_session() as orm:
-            return orm.scalar(
-                select(message.body)
-                .where(message.room_id == self.room.id,
-                       or_(message.legacy_id == message_id, message.stanza_id.like(edits)))
+            original = orm.scalar(here.where(message.legacy_id == message_id))
+            if original is None:
+                return None
+            # Slidge names an edit after either id of the message.
+            names = [f"--{i}" for i in (original.legacy_id, original.origin_id) if i]
+            edit = orm.scalar(
+                here.where(message.stanza_id.startswith("--slidge--correct--"),
+                           or_(*(message.stanza_id.endswith(n, autoescape=True) for n in names)))
                 .order_by(message.id.desc()).limit(1))
+            return (edit or original).body

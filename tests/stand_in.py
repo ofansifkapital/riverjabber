@@ -306,7 +306,7 @@ class ClientRoom:
         self.client.ask(self.address, f"<query xmlns='{NS['disco']}'/>")  # it has seen that
         self.update()
 
-    def catch_up(self):
+    def catch_up(self, page=100):
         """Ask for what came after the last archived message we were given.
 
         As in jabber.el, messages that came live do not count.
@@ -315,7 +315,7 @@ class ClientRoom:
         after = f"<after>{escape(last)}</after>" if last else ""
         answer = self.client.ask(
             self.address, f"<query xmlns='{NS['mam']}' queryid='q'>"
-            f"<set xmlns='{NS['rsm']}'><max>100</max>{after}</set></query>", "set")
+            f"<set xmlns='{NS['rsm']}'><max>{page}</max>{after}</set></query>", "set")
         if answer.get("type") != "result":
             raise Broken(ET.tostring(answer))
         self.update()

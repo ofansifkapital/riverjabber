@@ -14,6 +14,7 @@ import os
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -136,7 +137,8 @@ class Lab:
         return done.stdout
 
     def bob(self, *arguments, before=()):
-        out = self.run(*before, RIVERCTL, "-f", "json", "--config-dir", f"{self.home}/bob", *arguments)
+        out = self.run(*before, RIVERCTL, "-f", "json",
+                       "--config-dir", f"{self.home}/bob", *arguments)
         return json.loads(out)
 
     def emacs(self, function, *arguments):
@@ -250,21 +252,38 @@ class Lab:
                       lambda: self.emacs("lab-shown", room, edited) == "1")
         step("edit: one made while the gateway was off arrives too")
 
+        late_online, late = "Sent a while ago", "Sent long ago"
+        self.send_late(room_key, late_online, "-5m")
+        self.wait_for("a late message did not arrive",
+                      lambda: self.emacs("lab-shown", room, late_online) == "1")
+        self.check_time(room, late_online, in_river)
+
         self.emacs("lab-leave", room)
         self.join(room)  # now jabber.el has caught up to "Back again?"
         time.sleep(1)
         self.emacs("lab-leave", room)
-        late = "Sent long ago"
-        self.bob("message", "send", room_key, late, before=("faketime", "-f", "-10m"))
-        time.sleep(1)
+        self.send_late(room_key, late, "-10m")
+        self.wait_for("the gateway did not store a late message", lambda: self.archived(late))
         self.join(room)
         self.wait_for("a late message did not arrive",
                       lambda: self.emacs("lab-shown", room, late) == "1")
-        for text in (late, "Back again?"):
-            sent = datetime.fromisoformat(in_river(text)[0]["timestamp"])
-            if self.emacs("lab-time", room, text) != str(int(sent.timestamp())):
-                raise Failed(f"{text!r} has the wrong time")
-        step("late: an older message still arrives, and all have River's time")
+        self.check_time(room, late, in_river)
+        step("late: older messages still arrive, with River's time")
+
+    def send_late(self, room_key, text, when):
+        self.bob("message", "send", room_key, text, before=("faketime", "-f", when))
+
+    def check_time(self, room, text, in_river):
+        sent = datetime.fromisoformat(in_river(text)[0]["timestamp"])
+        if self.emacs("lab-time", room, text) != str(int(sent.timestamp())):
+            raise Failed(f"{text!r} has the wrong time")
+
+    def archived(self, text):
+        archive = sqlite3.connect(self.home / "slidge/slidge.sqlite", timeout=5)
+        try:
+            return archive.execute("SELECT 1 FROM mam WHERE body = ?", (text,)).fetchone()
+        finally:
+            archive.close()
 
     def check_edits(self, room, original, in_river):
         def shown(text):

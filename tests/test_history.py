@@ -81,6 +81,16 @@ def test_a_message_that_arrives_late_still_reaches_you_even_if_you_were_offline(
     assert room.message("I'm bringing cake")["when"] == late
 
 
+def test_catching_up_page_by_page_loses_nothing(room, river):
+    texts = [f"message {n}" for n in range(6)]
+    room.leave()
+    for n in (3, 0, 5, 1, 4, 2):
+        room.while_away(river.owner, texts[n], timestamp=ago(minutes=n))
+    for _ in range(6):
+        room.catch_up(page=2)
+    assert sorted(room.texts()) == texts
+
+
 HASTY_SLIDGE = """
 import asyncio, sys
 sleep = asyncio.sleep

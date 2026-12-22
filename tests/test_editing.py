@@ -42,6 +42,21 @@ def test_you_can_correct_a_message_that_is_still_being_sent(room, river):
     room.edit({"stanza": number}, "hello")
     assert wait_for(lambda: room.in_river("hello"))
     assert not room.in_river("helo")
+    room.settle()
+    assert list(room.edits_seen.values()) == ["hello"]
+    river.make_trouble(edit="refuse")
+    room.edit({"stanza": number}, "HELLO")
+    assert wait_for(lambda: len(room.update().edits_seen) == 2)
+    assert room.texts() == ["hello"]
+
+
+def test_your_quick_edits_do_not_come_back(room):
+    message = room.say("zero")
+    for text in ("one", "two", "three "):
+        room.edit(message, text)
+    assert wait_for(lambda: room.in_river("three"))
+    room.settle()
+    assert list(room.edits_seen.values()) == ["one", "two", "three "]
 
 
 @pytest.mark.parametrize("why", ["refused", "gone"])
@@ -83,6 +98,21 @@ def test_someones_reply_quotes_the_original(room, river):
     number = river.write(river.owner, "Tea or coffee?")
     river.write(river.carol, "Tea", reply_to=number)
     room.message("> Tea or coffee?\n\nTea")
+
+
+def test_an_edited_reply_keeps_its_quote_when_the_original_is_gone(own_gateway):
+    river = own_gateway.new_river_room()
+    room = own_gateway.client("alice").join(river)
+    question = river.write(river.owner, "Tea or coffee?\nOr water?")
+    answer = river.write(river.owner, "Te", reply_to=question)
+    river.do("edit", message_id=answer, author=river.owner["key"], content="Tea")
+    quoted = "> Tea or coffee?\n> Or water?\n\nTea"
+    room.message(quoted)
+    river.do("prune", message_id=question)
+    own_gateway.restart()
+    room.enter()
+    room.settle()
+    assert room.texts()[1:] == [quoted]
 
 
 @not_built

@@ -88,16 +88,25 @@ class RiverRoom(LegacyRoom[LegacyParticipant]):
         # Slidge stores the message under this id before the stream can go on.
         return answer["message_id"]
 
+    def expected_echoes(self, message_id):
+        """The user's edits of a message that River's stream has yet to repeat."""
+        return self._session.echoes.setdefault((self.legacy_id, message_id), [])
+
     async def edit(self, message_id, text):
+        echoes = []
         try:
             async with self.sending():
                 message_id = self.river_id(message_id)
+                echoes = self.expected_echoes(message_id)
+                echoes.append(text)
                 await self.message("edit", message_id, text)
                 # riverctl also reports success if River does not have the message.
                 if not any(m["message_id"] == message_id
                            for m in await self.newest_messages()):
                     raise XMPPError("item-not-found", "River no longer has this message.")
         except Exception:
+            if text in echoes:
+                echoes.remove(text)
             # The client already shows the new text, and does not undo that by itself.
             if old_text := self.archive.newest_text(message_id):
                 self.participants.get_user().correct(message_id, old_text)
@@ -153,6 +162,7 @@ class RiverSession(BaseSession[LegacyRoster, RiverRooms]):
     def __init__(self, user):
         super().__init__(user)
         self.reactions = {}  # the user's own, by room and message
+        self.echoes = {}  # see expected_echoes
 
     async def riverctl(self, *arguments):
         return await riverctl(self.user_jid.bare, *arguments)
