@@ -63,8 +63,9 @@ keeps its database in the `slidge/` folder inside it.
 
 - **A person is their full verifying key**, never a nickname. One person in two
   rooms normally has two keys and appears as two people. Never link them.
-- **Names are always `nickname.XXXXXXXX`**, with River's member id. Nicknames get
-  reused, and the history must show the difference. The id is only 40 bits and
+- **Names are always `nickname.XXXXXXXX`**, with River's member id, and that
+  includes the user's own name. Nicknames get reused, and the history must show
+  the difference. The id is only 40 bits and
   can be forged, so code compares full keys.
 - **Every member is an XMPP contact but is never added to the roster**
   (`is_friend` stays off, as in matridge). slidgnal fills the roster with
