@@ -28,6 +28,7 @@
 (defun lab-registered-p () lab-registered)
 
 (defun lab-join (room nick) (jabber-muc-join (lab-jc) room nick) nil)
+(defun lab-leave (room) (jabber-muc-leave (lab-jc) room) nil)
 (defun lab-joined (room) (jabber-muc-joined-p room (lab-jc)))
 
 (defun lab-say (gateway text)
@@ -43,10 +44,15 @@
   (with-current-buffer (lab-buffer room)
     (how-many (regexp-quote text) (point-min) (point-max))))
 
-(defun lab-stored (peer pattern sender)
-  "Count messages from PEER in the chat history that match, by nickname SENDER."
+(defun lab-stored (room text nick)
+  "Count TEXT from NICK, an SQL pattern, in the chat history of ROOM."
   (caar (sqlite-select
          (jabber-db-ensure-open)
-         "SELECT count(*) FROM message WHERE peer = ? AND body LIKE ?
-          AND ifnull(resource, '') LIKE ?"
-         (list peer pattern sender))))
+         "SELECT count(*) FROM message WHERE peer = ? AND body = ? AND resource LIKE ?"
+         (list room text nick))))
+
+(defun lab-last-reply (gateway)
+  (caar (sqlite-select
+         (jabber-db-ensure-open)
+         "SELECT body FROM message WHERE peer = ? AND direction = 'in' ORDER BY id DESC"
+         (list gateway))))
