@@ -35,7 +35,7 @@ NS = {
 numbers = itertools.count(1)
 
 # What the gateway calls its commands.
-ACCEPT, LIST = "join", "rooms"
+ACCEPT, LIST = "invite-accept", "room-list"
 
 
 class Broken(Exception):

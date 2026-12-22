@@ -29,14 +29,12 @@ def test_when_river_moves_its_rooms_to_a_new_address_messages_keep_coming(room, 
     assert room.texts() == ["before", "after"]
 
 
-@known_bug
 def test_the_old_riverctl_is_stopped_before_a_new_one_starts(room, river, shared_gateway):
     river.write_garbage()
     wait_for(lambda: shared_gateway.streams_started(river) == 2, 5)
     assert len(shared_gateway.streams(river)) == 1
 
 
-@known_bug
 def test_one_message_the_gateway_cannot_handle_does_not_block_the_ones_after_it(
         room, river, shared_gateway):
     river.write(river.owner, "Hi")
@@ -47,7 +45,6 @@ def test_one_message_the_gateway_cannot_handle_does_not_block_the_ones_after_it(
     assert room.texts() == ["Hi", "Dinner at 7?"]
 
 
-@known_bug
 def test_the_log_says_why_riverctl_stopped(room, river, shared_gateway):
     river.make_trouble(stream_ends={"status": 75, "stderr": "The room has moved"})
     assert wait_for(lambda: shared_gateway.streams_started(river) == 2, 10)

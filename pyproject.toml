@@ -6,8 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "riverjabber"
 version = "0.2.0"
 description = "XMPP gateway for Freenet River 2.0 chat"
-requires-python = ">=3.12"
-dependencies = ["slidge==0.4.1"]
+requires-python = ">=3.13"
+dependencies = ["slidge==0.6.0"]
 
 [project.optional-dependencies]
 test = ["pytest"]

@@ -185,7 +185,7 @@ class Lab:
         room = f"{room_key.lower()}@{GATEWAY}"
         code = self.bob("invite", "create", room_key)["invitation_code"]
 
-        self.emacs("lab-say", GATEWAY, f"join {code}")
+        self.emacs("lab-say", GATEWAY, f"invite-accept {code}")
         try:
             self.wait_for("the gateway did not accept the invitation",
                           lambda: room_key.lower() in self.emacs("lab-last-reply", GATEWAY))

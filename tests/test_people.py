@@ -50,8 +50,11 @@ def test_after_a_nickname_change_messages_still_belong_to_the_same_person(room, 
 
 
 @not_built
-def test_entering_a_room_shows_everyone_river_currently_lists_as_a_member(room, river):
-    everyone = {shown(river.owner), shown(river.carol)}
+def test_entering_a_room_shows_everyone_river_currently_lists_as_a_member(alice, river):
+    silent = new_person("dave")
+    river.do("join", person=silent)
+    room = alice.join(river)
+    everyone = {shown(river.owner), shown(river.carol), shown(silent)}
     assert wait_for(lambda: everyone <= set(room.update().people), 1)
 
 

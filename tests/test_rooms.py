@@ -1,20 +1,17 @@
 from .stand_in import ACCEPT, LIST, ClientRoom, known_bug, not_built, wait_for
 
 
-@not_built
 def test_invite_accept_joins_a_room(alice, river):
     answer = alice.command(f"invite-accept invitation-{river.key}")
     assert river.key in answer
     ClientRoom(alice, river).enter()
 
 
-@not_built
 def test_room_list_lists_your_rooms(alice, river):
     alice.accept(river)
     assert river.key in alice.command("room-list")
 
 
-@known_bug
 def test_room_links_work_whatever_address_the_gateway_has(alice, river):
     answer = alice.accept(river)
     assert f"xmpp:{ClientRoom(alice, river).address}?join" in answer

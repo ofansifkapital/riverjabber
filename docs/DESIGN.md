@@ -20,7 +20,8 @@ River (Freenet node) <-> riverctl <-> riverjabber (Slidge) <-> Prosody <-> clien
 ```
 
 riverjabber runs `riverctl` as a separate program: one long-running
-`message stream` per room to receive, and one short command per action.
+`message stream` per room to receive, and one short command per action. The streams
+start with the gateway, so the archive fills even while no client is connected.
 Everything is stored under `~/.local/share/riverjabber/`: a `riverctl` folder for
 each XMPP account, and Slidge's database in `slidge/`.
 
