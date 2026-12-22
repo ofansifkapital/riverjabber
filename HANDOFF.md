@@ -1,8 +1,8 @@
 # Handoff
 
-Written on commit: 99376f0
+Written on commit: 4ba8d74
 Date: 2026-12-22
-Branch: `claude/project-refresh`
+Branch: `claude/local-git-only`, to be merged by the user; then start a new one
 
 ## What we are doing
 
