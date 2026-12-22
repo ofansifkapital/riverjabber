@@ -288,6 +288,9 @@ def parse(arguments):
 
 def main():
     river = Path(os.environ["FAKE_RIVER"])
+    if (river / "down").exists():
+        (river / "down").write_text("tried")
+        fail("Failed to connect to WebSocket: Connection refused")
     words, options = parse(sys.argv[1:])
     command, words = " ".join(words[:2]), words[2:]
     as_json = options.get("--format") == "json"

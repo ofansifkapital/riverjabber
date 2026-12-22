@@ -4,3 +4,4 @@ __pycache__/
 /.venv/
 /.dumbjump
 /.dir-locals-2.el
+/build/

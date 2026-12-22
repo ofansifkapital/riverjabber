@@ -42,7 +42,6 @@ def test_your_reaction_reaches_river(room, river, cake):
     assert wait_for(lambda: in_river(river) == {"👍": {"alice"}})
 
 
-@known_bug
 def test_removing_one_of_your_emojis_keeps_the_others(room, river, cake):
     room.react(cake, "👍", "😂")
     assert wait_for(lambda: len(in_river(river)) == 2)

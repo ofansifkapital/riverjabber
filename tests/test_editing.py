@@ -23,7 +23,6 @@ def test_your_edit_changes_the_right_message(room):
     assert room.texts() == ["ONE", "two"]
 
 
-@known_bug
 def test_your_edit_changes_the_right_message_even_if_river_was_quicker(room, river):
     river.make_trouble(send="echo first")
     first = room.say("one")
@@ -34,6 +33,14 @@ def test_your_edit_changes_the_right_message_even_if_river_was_quicker(room, riv
     room.edit(first, "ONE")
     wait_for(lambda: room.in_river("ONE"), 1)
     assert room.in_river("ONE") and room.in_river("two") and not room.in_river("one")
+
+
+def test_you_can_correct_a_message_that_is_still_being_sent(room, river):
+    river.make_trouble(send="slow")
+    number = room.post("<body>helo</body>")
+    room.edit({"stanza": number}, "hello")
+    assert wait_for(lambda: room.in_river("hello"))
+    assert not room.in_river("helo")
 
 
 @known_bug
@@ -64,6 +71,12 @@ def test_your_deletion_removes_it_in_river(room, how):
     room.settle()
     getattr(room, how)(message)
     assert wait_for(lambda: not room.in_river("oops"), 1)
+
+
+def test_someones_reply_quotes_the_original(room, river):
+    number = river.write(river.owner, "Tea or coffee?")
+    river.write(river.carol, "Tea", reply_to=number)
+    room.message("> Tea or coffee?\n\nTea")
 
 
 @not_built

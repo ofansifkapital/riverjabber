@@ -16,7 +16,12 @@ def test_a_message_starting_with_a_dash_is_sent_normally(room, text):
     room.say(text)
 
 
-@known_bug
+def test_a_file_you_send_arrives_in_river_as_a_link(room):
+    link = "https://upload.localhost/cat.jpg"
+    room.post(f"<body>{link}</body><x xmlns='jabber:x:oob'><url>{link}</url></x>")
+    assert wait_for(lambda: room.in_river(link))
+
+
 def test_messages_typed_quickly_arrive_in_order(room, river):
     river.make_trouble(send="slow")
     for text in ("one", "two", "three"):
@@ -35,7 +40,6 @@ def test_a_stuck_send_does_not_block_the_room_forever(room, river):
     room.message("hello", 20)
 
 
-@known_bug
 def test_a_message_that_landed_although_the_send_failed_appears_as_yours(room, river):
     river.make_trouble(send="fail but land")
     room.post("<body>did it work?</body>")

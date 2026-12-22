@@ -20,7 +20,6 @@ def test_someones_message_arrives_once_under_the_right_name(room, river):
     assert room.texts() == ["hello"]
 
 
-@known_bug
 @pytest.mark.parametrize("trouble", [{}, {"send": "echo first"}])
 def test_your_message_is_not_doubled_when_you_reenter_the_room(room, river, trouble):
     river.make_trouble(**trouble)
@@ -32,7 +31,6 @@ def test_your_message_is_not_doubled_when_you_reenter_the_room(room, river, trou
     assert room.texts() == ["hello", "hi"]
 
 
-@known_bug
 def test_what_you_write_in_another_river_client_appears_at_once_as_you(room, river):
     river.write(room.me, "from the web")
     room.settle()
@@ -90,7 +88,6 @@ def hasty_gateway(tmp_path):
     gateway.stop()
 
 
-@known_bug
 def test_being_away_for_more_than_a_week_loses_nothing_the_gateway_received(hasty_gateway):
     river = hasty_gateway.new_river_room()
     room = hasty_gateway.client("alice").join(river)
