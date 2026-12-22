@@ -12,23 +12,75 @@ The architecture:
 
 * Status
 
-riverjabber is being ported to Slidge 0.6.0 and the current ~riverctl~.
-*Please do not install it yet:* the current code has known bugs, such as
-repeating your own messages.  Installation instructions will return when
-the port is finished.  The old ones are in git, at commit =7f15edf=.
+riverjabber works for joining rooms, writing, reading and editing, but it
+is not finished:
 
-* Chat commands
+- Messages carry the time the gateway received them, not when they were
+  written.  When you join a room, its older messages all look new.
+- Reactions are shown under the name of the message's author.
+- Deletions and direct messages do not work yet, and replies are quotes.
+- Use one XMPP account.  A second one would share its River identities.
 
-| Command | Arguments | Description                 |
-|---------+-----------+-----------------------------|
-| join    | (none)    | Prompts for invite code     |
-| rooms   | (none)    | List all joined River rooms |
-| help    | (none)    | List available commands     |
+*If you still have riverjabber from July 2026, do not upgrade yet:* your
+client could store old River messages a second time.
 
-The commands are sent as plain text messages to the gateway, without
-any leading slash or special prefix.  These commands also appear as
-ad-hoc commands (XEP-0050) in clients that support the ad-hoc command
-interface (e.g., Gajim's Service Discovery).
+* Installation
+
+You need Debian 13, a running [[https://freenet.org/][Freenet]] node, and [[https://github.com/freenet/river/releases/latest][riverctl]] 0.2.36 or later in
+=~/.cargo/bin/=.
+
+1. Install Prosody, the XMPP server.  Turn off the copy that Debian starts,
+   because riverjabber uses a private one.
+
+   #+begin_src shell
+   sudo apt install prosody python3-venv
+   sudo systemctl disable --now prosody
+   #+end_src
+
+2. In the folder with this file, install riverjabber and its settings:
+
+   #+begin_src shell
+   python3 -m venv ~/.local/share/riverjabber/venv
+   ~/.local/share/riverjabber/venv/bin/pip install .
+   mkdir -p ~/.config/prosody/certs ~/.config/systemd/user ~/.local/share/prosody
+   cp deploy/prosody.cfg.lua ~/.config/prosody/
+   cp deploy/*.service ~/.config/systemd/user/
+   #+end_src
+
+3. Start both:
+
+   #+begin_src shell
+   systemctl --user daemon-reload
+   systemctl --user enable --now prosody riverjabber
+   #+end_src
+
+4. Make an XMPP account.  Its name becomes your nickname in River.  This
+   asks for a password:
+
+   #+begin_src shell
+   prosodyctl --config ~/.config/prosody/prosody.cfg.lua adduser alice@localhost
+   #+end_src
+
+5. In your XMPP client, log in as =alice@localhost= with server =127.0.0.1=,
+   and start a chat with =riverjabber.localhost=.  Send =register=, and
+   answer =no= to each question.  Then send =invite-accept= with an
+   invitation from the [[https://freenet.org/quickstart/][Freenet quickstart page]].  The answer has a link to
+   the room.
+
+If something does not work, read the log with
+=journalctl --user -u riverjabber=.  While Freenet is not running, the
+gateway tries again every 10 seconds.
+
+* Commands
+
+Send these to =riverjabber.localhost= as ordinary messages:
+
+| Command                  | What it does                               |
+|--------------------------+--------------------------------------------|
+| invite-accept INVITATION | Join a room                                |
+| room-list                | List your rooms, with links to enter them  |
+| leave-group              | Leave a room in River, not only in XMPP    |
+| help                     | List all commands                          |
 
 * How it works
 

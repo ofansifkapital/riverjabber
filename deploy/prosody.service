@@ -1,0 +1,9 @@
+[Unit]
+Description=Prosody, the XMPP server for riverjabber
+
+[Service]
+ExecStart=/usr/bin/prosody --config %h/.config/prosody/prosody.cfg.lua -F
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

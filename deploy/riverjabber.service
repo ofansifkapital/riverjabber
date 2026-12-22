@@ -1,0 +1,19 @@
+[Unit]
+Description=riverjabber, the gateway from River to XMPP
+Wants=prosody.service
+After=prosody.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=%h/.local/share/riverjabber/venv/bin/slidge \
+    --legacy-module riverjabber \
+    --jid riverjabber.localhost \
+    --secret component_secret \
+    --server 127.0.0.1 \
+    --home-dir %h/.local/share/riverjabber/slidge
+# It stops, without an error status, while Freenet cannot be reached.
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
