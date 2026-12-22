@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: 71a6b5d
+Written on commit: 9e86951
 Date: 2026-12-22
 Branch: `claude/project-refresh`
 
@@ -23,7 +23,8 @@ Until the import works, only the parsing tests on 0.4.1 can pass. That is
 expected. Then, each working before the next:
 
 1. Echoes, order, losses and timestamps
-2. Members as contacts. First decide how an XMPP address is built from a River
+2. Members as contacts. The user's own name gets the suffix too, so check that
+   jabber.el copes when the room changes the name it joined with. First decide how an XMPP address is built from a River
    key; keys are case-sensitive and addresses are not.
 3. Reactions
 4. DMs, after a design session with the user. `origin/hermes/implement-dm-bridging`
@@ -35,7 +36,6 @@ stream must no longer start in `fill_participants()`.
 ## Waiting for the user
 
 - Review of `AGENTS.md`, `docs/DESIGN.md` and this file, before the port starts
-- Should the user's own name also carry the suffix (`alice.C4YTENOK`)?
 - A trial of these files: a fresh agent reads them and explains the project. If
   it does well, delete `docs/decisions/` after checking nothing true is lost, and
   fix the links to it in the README, docs, code and tests.
