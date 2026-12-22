@@ -156,8 +156,7 @@ human in the XMPP side of the room.
 
 * Architecture design
 
-For full design rationale, decisions, and roadmap, see
-[[file:docs/architecture.md]] and [[file:docs/decisions/README.md][design decisions]].
+For the goals and the design decisions, see [[file:docs/DESIGN.md][docs/DESIGN.md]].
 
 * License
 
