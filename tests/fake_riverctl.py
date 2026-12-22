@@ -102,6 +102,10 @@ class State:
         return [{k: v for k, v in line.items()
                  if k not in ("content", "edited", "mentions", "reactions", "reply_to")}]
 
+    def on_prune(self, message_id):
+        del self.messages[message_id]  # a room keeps only its newest messages
+        return []
+
     def on_react(self, message_id, author, emoji):
         reactors = self.messages[message_id]["reactors"]
         if author in reactors.get(emoji, []):

@@ -1,6 +1,6 @@
 import pytest
 
-from .stand_in import known_bug, not_built, wait_for
+from .stand_in import not_built, wait_for
 
 
 def test_someones_edit_changes_the_original_message(room, river):
@@ -21,6 +21,7 @@ def test_your_edit_changes_the_right_message(room):
     assert not room.in_river("one") and room.in_river("two")
     room.settle()
     assert room.texts() == ["ONE", "two"]
+    assert list(room.edits_seen.values()) == ["ONE"]
 
 
 def test_your_edit_changes_the_right_message_even_if_river_was_quicker(room, river):
@@ -43,11 +44,16 @@ def test_you_can_correct_a_message_that_is_still_being_sent(room, river):
     assert not room.in_river("helo")
 
 
-@known_bug
-def test_an_edit_river_refuses_is_not_shown_as_done(room, river):
-    message = room.say("one")
+@pytest.mark.parametrize("why", ["refused", "gone"])
+def test_an_edit_river_refuses_is_not_shown_as_done(room, river, why):
+    message = room.say("zero")
+    room.edit(message, "one")
+    assert wait_for(lambda: room.in_river("one"))
     room.settle()
-    river.make_trouble(edit="refuse")
+    if why == "refused":
+        river.make_trouble(edit="refuse")
+    else:  # riverctl reports success, but nothing changes
+        river.do("prune", message_id=room.message("one")["id"])
     before = len(room.client.inbox)
     room.edit(message, "ONE")
     assert wait_for(lambda: [e for e in room.client.inbox[before:] if e.get("type") == "error"])

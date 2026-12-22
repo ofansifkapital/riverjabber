@@ -6,6 +6,8 @@ import logging
 from datetime import UTC, datetime
 from subprocess import PIPE
 
+from slidge.util import strip_illegal_chars
+
 from .riverctl import command
 from .settings import CATCH_UP_DELAY, INITIAL_MESSAGES, RECONNECT_DELAY
 
@@ -73,14 +75,17 @@ def show(room, event):
         room.person(event["author"], event["nickname"]).react(message_id, event["reactions"])
         return
 
-    if kind == "message" and room.has_message(message_id):
+    known = room.has_message(message_id)
+    if known and not event["edited"]:
         return  # the echo of our own message, or a replay
     person = room.person(event["author"], event["nickname"])
     text = event["content"]
     if event["reply_to"]:
         text = f"> {event['reply_to']['preview']}\n\n{text}"
-    if kind == "edit":
-        person.correct(message_id, text)
+    text = strip_illegal_chars(text, "\N{REPLACEMENT CHARACTER}")  # as Slidge stores it
+    if known:
+        if text != room.archive.newest_text(message_id):
+            person.correct(message_id, text)
     elif text == "joined the room":
         room.get_system_participant().send_text(
             f"{person.nickname}: {text}", message_id, when=time_of(event))

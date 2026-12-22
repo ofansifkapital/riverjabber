@@ -283,6 +283,7 @@ class ClientRoom:
         self.read_up_to = 0
         self.inside = False
         self.archive_read_up_to = None
+        self.edits_seen = {}
 
     @property
     def me(self):
@@ -383,6 +384,7 @@ class ClientRoom:
             self.messages = [m for m in self.messages if m["person"] != person
                              or m["id"] != retracted.get("id")]
         elif replaced is not None:
+            self.edits_seen[server_id] = body
             for message in self.messages:
                 if message["stanza"] == replaced.get("id") and message["person"] == person:
                     message.update(text=body, edited=True)

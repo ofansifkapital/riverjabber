@@ -236,12 +236,19 @@ class Lab:
             "lab-stored", room, from_dave, f"dave.{author}") == "1")
         step("two accounts: dave is another person in the same room")
 
+        self.check_edits(room, from_alice, in_river)
+
         self.emacs("lab-leave", room)
         self.stop("gateway")
+        edited = "Hello from bob, edited ✓"
+        self.bob("message", "edit", room_key, in_river(from_bob)[0]["message_id"], edited)
         self.start_gateway()
         self.join(room)
         self.receive(room_key, room, "Back again?")
         step("receive: still works after a gateway restart")
+        self.wait_for("an edit made meanwhile did not arrive",
+                      lambda: self.emacs("lab-shown", room, edited) == "1")
+        step("edit: one made while the gateway was off arrives too")
 
         self.emacs("lab-leave", room)
         self.join(room)  # now jabber.el has caught up to "Back again?"
@@ -258,6 +265,24 @@ class Lab:
             if self.emacs("lab-time", room, text) != str(int(sent.timestamp())):
                 raise Failed(f"{text!r} has the wrong time")
         step("late: an older message still arrives, and all have River's time")
+
+    def check_edits(self, room, original, in_river):
+        def shown(text):
+            return self.emacs("lab-shown", room, text) == "1" \
+                and self.emacs("lab-stored", room, text, "%") == "1"
+
+        self.emacs("lab-correct", room, "Edited ✓")
+        self.wait_for("alice's edit did not reach River", lambda: in_river("Edited ✓"))
+        if in_river(original):
+            raise Failed("alice's edit became a new message")
+        too_long = "long " * 400
+        self.emacs("lab-correct", room, too_long)
+        self.wait_for("River did not refuse an edit that is too long", lambda:
+                      "message too large" in (self.home / "gateway.log").read_text())
+        self.wait_for("a refused edit was not undone", lambda: shown("Edited ✓"))
+        if in_river(too_long):
+            raise Failed("River took an edit that is too long")
+        step("edit: reaches River; one that River refuses is undone")
 
     def accept_and_join(self, room_key, room):
         code = self.bob("invite", "create", room_key)["invitation_code"]

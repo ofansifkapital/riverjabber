@@ -53,6 +53,13 @@
 (defun lab-send (room text)
   (with-current-buffer (lab-buffer room) (jabber-muc-send (lab-jc) text)))
 
+(defun lab-correct (room text)
+  "Change my last message in ROOM to TEXT."
+  (with-current-buffer (lab-buffer room)
+    (cl-letf (((symbol-function 'read-string) (lambda (&rest _) text)))
+      (jabber-correct-last-message)))
+  nil)
+
 (defun lab-shown (room text)
   "Count how often TEXT is on screen in ROOM."
   (with-current-buffer (lab-buffer room)

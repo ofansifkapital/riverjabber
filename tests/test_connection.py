@@ -20,6 +20,25 @@ def test_if_the_stream_stops_it_resumes_without_losses_or_repeats(room, river, s
     assert room.texts() == ["before", "mine", "meanwhile", "after"]
 
 
+def test_an_edit_made_while_the_gateway_was_off_still_arrives(own_gateway):
+    river = own_gateway.new_river_room()
+    room = own_gateway.client("alice").join(river)
+    number = river.write(river.owner, "Dinner at 7")
+    river.write(river.owner, "Fine")
+    room.message("Fine")
+    own_gateway.stop()
+    river.do("edit", message_id=number, author=river.owner["key"], content="Dinner at 8")
+    own_gateway.start()
+    room.enter()
+    room.message("Dinner at 8")
+    room.settle()
+    own_gateway.restart()
+    room.enter()
+    room.settle()
+    assert room.texts() == ["Dinner at 8", "Fine"]
+    assert list(room.edits_seen.values()) == ["Dinner at 8"]
+
+
 def test_when_river_moves_its_rooms_to_a_new_address_messages_keep_coming(room, river):
     river.write(river.owner, "before")
     room.message("before")

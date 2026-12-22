@@ -68,6 +68,9 @@ each XMPP account, and Slidge's database in `slidge/`.
   read its archive in another order.
 - **A stream can miss a message while it starts**, and show it minutes later (read
   in the source). So look once with `message list`, a few seconds after the start.
+- **Undo an edit that failed** by sending the old text again, because jabber.el
+  does not. Check in River after each edit: riverctl also reports success for a
+  message River does not have (tested).
 - **Replay only what the client is missing.** A River room keeps its newest 100
   messages unless its owner sets another limit, so a long outage can lose some.
   Accepted.

@@ -81,14 +81,27 @@ class RiverRoom(LegacyRoom[LegacyParticipant]):
     async def on_message(self, message):
         links = [attachment.url for attachment in message.attachments]
         text = "\n".join([*links, message.body] if message.body else links)
+        if message.replace:
+            return await self.edit(message.replace, text)
         async with self.sending():
-            if message.replace:
-                message_id = self.river_id(message.replace)
-                await self.message("edit", message_id, text)
-                return None
             answer = await self.message("send", text)
         # Slidge stores the message under this id before the stream can go on.
         return answer["message_id"]
+
+    async def edit(self, message_id, text):
+        try:
+            async with self.sending():
+                message_id = self.river_id(message_id)
+                await self.message("edit", message_id, text)
+                # riverctl also reports success if River does not have the message.
+                if not any(m["message_id"] == message_id
+                           for m in await self.newest_messages()):
+                    raise XMPPError("item-not-found", "River no longer has this message.")
+        except Exception:
+            # The client already shows the new text, and does not undo that by itself.
+            if old_text := self.archive.newest_text(message_id):
+                self.participants.get_user().correct(message_id, old_text)
+            raise
 
     async def on_react(self, message_id, emojis, thread=None):
         mine = self._session.reactions.setdefault((self.legacy_id, message_id), set())

@@ -3,7 +3,7 @@
 from slidge.db.models import ArchivedMessage
 from slidge.room.archive import MessageArchive
 from slixmpp.exceptions import XMPPError
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 
 class Archive(MessageArchive):
@@ -48,3 +48,14 @@ class Archive(MessageArchive):
             else:
                 yield from orm.scalars(
                     query.order_by(message.id.desc() if flip else message.id))
+
+    def newest_text(self, message_id):
+        """What a River message says after its last edit, or None if we do not have it."""
+        message = ArchivedMessage
+        edits = f"--slidge--correct--%--{message_id}"  # how Slidge names them
+        with self.new_session() as orm:
+            return orm.scalar(
+                select(message.body)
+                .where(message.room_id == self.room.id,
+                       or_(message.legacy_id == message_id, message.stanza_id.like(edits)))
+                .order_by(message.id.desc()).limit(1))
