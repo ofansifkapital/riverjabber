@@ -1,14 +1,13 @@
 # Handoff
 
-Written on commit: 4ba8d74
+Written on commit: d8f35f9
 Date: 2026-12-22
-Branch: `claude/local-git-only`, to be merged by the user; then start a new one
+Branch: `claude/july-decisions`, to be merged by the user; then start a new one
 
 ## What we are doing
 
-Bringing riverjabber back after five months: porting it to Slidge 0.6.0 and the
-current `riverctl` in one step, then fixing its message bugs. The study is
-finished and the old documents are gone. **No gateway code has changed yet.**
+Porting riverjabber to Slidge 0.6.0 and the current `riverctl` in one step, then
+fixing its message bugs. **No gateway code has changed yet.**
 
 ## Next steps, in order
 
@@ -22,17 +21,20 @@ finished and the old documents are gone. **No gateway code has changed yet.**
    stream must no longer start in `fill_participants()`. Cut the long
    comments and their `ADR-0xx` mentions along the way. Then write new, short
    install instructions and service files; the old ones are at `7f15edf`.
-4. Echoes, order, losses and timestamps
-5. Members as contacts. First decide how to build an address from a River key.
+4. One `riverctl` folder per XMPP account. Today all accounts share one, so a second
+   account cannot join a room the first is in.
+5. Echoes, order, losses and timestamps
+6. Members as contacts. First decide how to build an address from a River key.
    Check that jabber.el copes when the room changes the user's name.
-6. Reactions
-7. DMs, after a design session. The tag `archive/dm-bridging`
+7. Reactions, and standard replies
+8. DMs, after a design session. The tag `archive/dm-bridging`
    holds untested July work; its `dm send` and `dm list` wrappers are reusable.
 
 ## Waiting for the user
 
-- Review of `AGENTS.md`, `docs/DESIGN.md` and this file, especially "Kept from
-  July 2026" in the design
+- The user's role in a room. Today it is always the highest. matridge and
+  slidgnal copy the real one, and we suggest the same: River's room owner is the
+  owner, everyone else an ordinary participant.
 
 ## Not tested yet
 
