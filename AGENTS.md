@@ -44,7 +44,8 @@ Rewrite HANDOFF.md from scratch, do not append to it, and commit it last.
 `tests/test_docs.py` limits their length. If one is too long, cut it; do not
 raise the limit without asking. Create no other planning, status or diary files.
 
-`docs/decisions/` and the other older documents are history, not rules.
+`docs/decisions/`, `docs/architecture.md`, `docs/testing.md` and `PROMPT.txt` are
+history, not rules. DESIGN.md wins over them and over `docs/refresh-2026-12/`.
 
 ## Git
 

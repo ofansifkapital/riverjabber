@@ -2,7 +2,8 @@
 
 What riverjabber is meant to be, and why. This describes the target; the tests
 show how much of it is built. When a decision changes, edit it here. Git keeps
-the old version.
+the old version. Facts come from live tests or the upstream source on 2026-12-22,
+unless marked otherwise.
 
 ## Goals
 
@@ -39,13 +40,22 @@ keeps its database in the `slidge/` folder inside it.
 - **Sending holds a lock for that room.** The stream reader waits until
   `message send` has returned its id. River's echo can arrive before or after
   that; both happened in live tests. A known id is our echo, so skip it.
+- **One lock per room, with a timeout**, so a stuck send cannot block a room
+  forever. If a send fails but the message landed anyway, it shows up later as
+  the user's.
 - **The lock also keeps messages in the order they were typed.** Without it, six
   quick messages reached River as 1, 3, 5, 0, 2, 4.
 - **An unknown message from our own key came from another client.** Show it, as
   the user.
 - **Use River's timestamps.**
-- **Replay only what the client is missing.** River keeps the newest 100
-  messages per room by default, so a long outage can lose some. Accepted.
+- **Replay only what the client is missing.** A River room keeps its newest 100
+  messages unless its owner sets another limit, so a long outage can lose some.
+  Accepted.
+- **Switching from the July version must not duplicate history.** Contacts change
+  the sender id that jabber.el compares, so replayed old messages could be stored
+  again (read in the source, not seen). Remove the old River chats from a copy of
+  `jabber.db` first, with the user's approval; replay is then safe. If the user
+  keeps them, start without replay.
 - **Pass `--` before message text**, so a message that starts with a dash is not
   read as an option.
 
