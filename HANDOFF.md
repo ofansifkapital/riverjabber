@@ -53,6 +53,6 @@ Private rooms, busy rooms, and whether the user's old River memberships exist.
 ~/.local/share/riverjabber-dev/slidge-0.6.0/bin/python lab/lab.py
 ```
 
-The tests are faster as four or five groups of files at once. Freenet does not
-survive a reboot; `lab.py` then says how to start it. Old study:
+The tests are faster as four or five groups at once. Freenet does not survive a
+reboot: start it yourself, with the command `lab.py` prints. Old study:
 `git show ddfcb8a:docs/refresh-2026-12/`
