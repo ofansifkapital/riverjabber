@@ -11,7 +11,7 @@ ExecStart=%h/.local/share/riverjabber/venv/bin/slidge \
     --secret component_secret \
     --server 127.0.0.1 \
     --home-dir %h/.local/share/riverjabber/slidge
-# It stops, without an error status, while Freenet cannot be reached.
+# After a crash, Slidge can stop as if all went well.
 Restart=always
 RestartSec=10
 

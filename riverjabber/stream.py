@@ -27,7 +27,7 @@ async def read_stream(session, room_id, key):
     process = await asyncio.create_subprocess_exec(
         *command("message", "stream", "--subscribe",
                  "--initial-messages", str(INITIAL_MESSAGES), "--", key),
-        stdout=PIPE)
+        stdout=PIPE, limit=2**24)  # room for very long messages
     try:
         async for line in process.stdout:
             await handle(session, room_id, line)

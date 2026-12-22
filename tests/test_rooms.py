@@ -1,3 +1,5 @@
+import time
+
 from .stand_in import ACCEPT, LIST, ClientRoom, known_bug, not_built, wait_for
 
 
@@ -50,6 +52,34 @@ def test_leave_group_stops_the_room_and_forgets_it_on_your_side(own_gateway):
         alice.command(answer)
     assert wait_for(lambda: not own_gateway.streams(river))
     assert river.key not in alice.command(LIST)
+
+
+def test_leaving_a_room_while_a_message_is_being_sent_gives_no_error(own_gateway):
+    river = own_gateway.new_river_room()
+    alice = own_gateway.client("alice")
+    room = alice.join(river)
+    alice.command("leave-group")
+    alice.command("0")
+    river.make_trouble(send="slow")
+    room.post("<body>bye</body>")
+    river.write(river.owner, "hello")
+    time.sleep(0.3)  # now the stream waits for the send
+    alice.command("yes")
+    assert wait_for(lambda: not own_gateway.streams(river))
+    assert room.in_river("bye")
+    assert not [e for e in alice.inbox if e.get("type") == "error"]
+
+
+def test_leave_group_also_removes_a_room_you_left_with_riverctl(own_gateway):
+    river = own_gateway.new_river_room()
+    alice = own_gateway.client("alice")
+    alice.join(river)
+    [mine] = own_gateway.home.glob(".local/share/riverjabber/rooms.json")
+    mine.write_text('{"rooms": {}}')
+    for answer in ("leave-group", "0", "yes"):
+        alice.command(answer)
+    assert wait_for(lambda: not own_gateway.streams(river))
+    assert "Cats" not in alice.command("rooms")
 
 
 @known_bug

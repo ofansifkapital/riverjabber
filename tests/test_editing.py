@@ -35,6 +35,14 @@ def test_your_edit_changes_the_right_message_even_if_river_was_quicker(room, riv
     assert room.in_river("ONE") and room.in_river("two") and not room.in_river("one")
 
 
+def test_you_can_correct_a_message_that_is_still_being_sent(room, river):
+    river.make_trouble(send="slow")
+    number = room.post("<body>helo</body>")
+    room.edit({"stanza": number}, "hello")
+    assert wait_for(lambda: room.in_river("hello"))
+    assert not room.in_river("helo")
+
+
 @known_bug
 def test_an_edit_river_refuses_is_not_shown_as_done(room, river):
     message = room.say("one")

@@ -1,6 +1,7 @@
 import os
 import re
 import signal
+import threading
 
 from .stand_in import known_bug, wait_for
 
@@ -29,10 +30,36 @@ def test_when_river_moves_its_rooms_to_a_new_address_messages_keep_coming(room, 
     assert room.texts() == ["before", "after"]
 
 
-def test_the_old_riverctl_is_stopped_before_a_new_one_starts(room, river, shared_gateway):
-    river.write_garbage()
-    wait_for(lambda: shared_gateway.streams_started(river) == 2, 5)
-    assert len(shared_gateway.streams(river)) == 1
+def test_the_gateway_waits_for_freenet_if_it_is_not_running_yet(own_gateway):
+    river = own_gateway.new_river_room()
+    room = own_gateway.client("alice").join(river)
+    room.leave()
+    own_gateway.stop()
+    down = own_gateway.river / "down"
+    down.touch()
+    start = threading.Thread(target=own_gateway.start)
+    start.start()
+    assert wait_for(down.read_text, 10)
+    down.unlink()
+    start.join()
+    room.enter()
+    river.write(river.owner, "hello")
+    room.message("hello")
+
+
+def test_messages_are_kept_for_you_even_before_you_enter_the_room(own_gateway):
+    river = own_gateway.new_river_room()
+    room = own_gateway.client("alice").join(river)
+    room.leave()
+    own_gateway.restart()
+    room.while_away(river.owner, "hello")
+
+
+def test_a_very_long_message_does_not_block_the_ones_after_it(room, river):
+    river.write(river.owner, "long " * 20000)
+    river.write(river.owner, "short")
+    room.message("short")
+    assert [len(text) for text in room.texts()] == [100000, 5]
 
 
 def test_one_message_the_gateway_cannot_handle_does_not_block_the_ones_after_it(

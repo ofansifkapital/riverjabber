@@ -69,7 +69,7 @@ You need Debian 13, a running [[https://freenet.org/][Freenet]] node, and [[http
 
 If something does not work, read the log with
 =journalctl --user -u riverjabber=.  While Freenet is not running, the
-gateway tries again every 10 seconds.
+gateway waits for it.
 
 * Commands
 

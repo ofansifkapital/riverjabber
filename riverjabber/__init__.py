@@ -1,6 +1,7 @@
 """An XMPP gateway for Freenet River, built on Slidge."""
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from slidge import BaseGateway, BaseSession, global_config
@@ -9,9 +10,11 @@ from slidge.room import LegacyBookmarks, LegacyParticipant, LegacyRoom
 from slixmpp.exceptions import XMPPError
 
 from .commands import InviteAccept, RoomList
-from .riverctl import riverctl
-from .settings import SEND_TIMEOUT
+from .riverctl import RiverError, riverctl
+from .settings import RECONNECT_DELAY, SEND_TIMEOUT
 from .stream import follow
+
+log = logging.getLogger(__name__)
 
 global_config.MAM_MAX_DAYS = 0  # keep the archive forever
 
@@ -31,6 +34,13 @@ class RiverRoom(LegacyRoom[LegacyParticipant]):
         store = self.xmpp.store
         with store.session() as orm:
             return store.mam.get_by_legacy_id(orm, self._stored.id, message_id) is not None
+
+    def river_id(self, message_id):
+        """Look again for River's id: Slidge does so before the message was sent."""
+        store = self.xmpp.store
+        with store.session() as orm:
+            return store.id_map.get_legacy(
+                orm, self._stored.id, message_id, group=True, origin=True) or message_id
 
     def person(self, member_id, nickname):
         """The participant for a River member, under their current nickname."""
@@ -60,7 +70,8 @@ class RiverRoom(LegacyRoom[LegacyParticipant]):
         text = "\n".join([*links, message.body] if message.body else links)
         async with self.sending():
             if message.replace:
-                await riverctl("message", "edit", "--", self.key, message.replace, text)
+                message_id = self.river_id(message.replace)
+                await riverctl("message", "edit", "--", self.key, message_id, text)
                 return None
             answer = await riverctl("message", "send", "--", self.key, text)
         # Slidge stores the message under this id before the stream can go on.
@@ -77,20 +88,27 @@ class RiverRoom(LegacyRoom[LegacyParticipant]):
                 mine.add(emoji)
 
     async def on_leave(self):
-        await riverctl("room", "leave", "--", self.key)
-        if stream := self._session.get_task(self.stream_name):
-            stream.cancel()
+        async with self.sending():
+            if await self._session.rooms.find(self.legacy_id):
+                await riverctl("room", "leave", "--", self.key)
+            if stream := self._session.get_task(self.stream_name):
+                stream.cancel()
 
 
 class RiverRooms(LegacyBookmarks[RiverRoom]):
     async def fill(self):
-        for room in await riverctl("room", "list"):
+        # Never wait in here: Slidge holds back what other accounts save meanwhile.
+        for room in self._session.rooms_at_login:
             yield self.add(room)
 
+    async def find(self, room_id):
+        """What riverctl knows about a room, or None if the user is not in it."""
+        rooms = await riverctl("room", "list")
+        return next((r for r in rooms if r["owner_key"].lower() == room_id), None)
+
     async def create(self, room_id):
-        for room in await riverctl("room", "list"):
-            if room["owner_key"].lower() == room_id:
-                return self.add(room)
+        if room := await self.find(room_id):
+            return self.add(room)
         raise XMPPError("item-not-found", "You are not in this River room.")
 
     def add(self, details):
@@ -115,7 +133,14 @@ class RiverSession(BaseSession[LegacyRoster, RiverRooms]):
         return self.lock(("river", room_id))
 
     async def login(self):
-        return "Connected to River"
+        while True:
+            try:
+                self.rooms_at_login = await riverctl("room", "list")
+                return "Connected to River"
+            except RiverError as error:
+                log.warning("Waiting for River: %s", error)
+                self.send_gateway_status("Waiting for River", show="dnd")
+                await asyncio.sleep(RECONNECT_DELAY)
 
     async def logout(self):
         self.cancel_all_tasks()
