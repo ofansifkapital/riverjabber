@@ -1,8 +1,8 @@
 # Handoff
 
-Written on commit: 807af1a
+Written on commit: ec7823c
 Date: 2026-12-22
-Branch: `claude/july-decisions`, to be merged by the user; then start a new one
+Branch: `claude/feature-list`, to be merged by the user; then start a new one
 
 ## What we are doing
 
@@ -13,8 +13,10 @@ fixing its message bugs. **No gateway code has changed yet.**
 
 1. **Lab script**: one script that sets up the lab and checks join, send and
    receive. The pieces are in `lab/` (see below).
-2. **Known bugs as failing tests**, starting from the fake `riverctl` in the old
-   message-flow findings.
+2. **The feature list, as tests**: one per behaviour in DESIGN.md, named in plain
+   words and expected to fail until it works. Include the known bugs, starting
+   from the fake `riverctl` in the old message-flow findings. Leave out DMs until
+   they are designed. Show the user the list of names before writing the tests.
 3. **Port to Slidge 0.6.0.** It does not import there yet. Done when
    `pyproject.toml` asks for Slidge 0.6.0 and Python 3.13, the tests pass, and
    the lab check passes. Trap: 0.6.0 fills participants only once per room, so the
