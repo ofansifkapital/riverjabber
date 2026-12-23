@@ -260,7 +260,8 @@ def stream(room, initial, kinds, subscribe):
         fresh = room.changes(seen)
         if len(fresh) > (1 if stuck else 0):
             stuck = False
-            time.sleep(0.1)  # an echo usually comes just after the send
+            # An echo usually comes just after the send.
+            time.sleep(room.take_trouble("late_echo") or 0.1)
             for change in fresh:
                 for line in state.apply(change):
                     show(line)
@@ -317,6 +318,14 @@ def main():
                  for key, me in mine.items()]
         return print(json.dumps(rooms))
 
+    if command == "identity whoami":
+        def nickname(key, me):
+            return Room(river, key).state().known[me["key"]]["nickname"]
+        return print(json.dumps([
+            {"room": key, "member_id": me["id"], "verifying_key": me["key"],
+             "nickname": nickname(key, me), "is_owner": me["key"] == key,
+             "signing_key_source": "stored"} for key, me in mine.items()]))
+
     if command == "room create":
         me = new_person(options.get("--nickname", "owner"))
         Room(river, me["key"]).do("create", name=options["--name"], owner=me,
@@ -347,7 +356,7 @@ def main():
     me = mine.get(key)
     if not me:
         fail(f"Room not found: {key}")
-    trouble = room.take_trouble(command.split()[1])
+    trouble = command.startswith("message") and room.take_trouble(command.split()[1])
     if trouble == "refuse":
         fail("The room refused it")
 
