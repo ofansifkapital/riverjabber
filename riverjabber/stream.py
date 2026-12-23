@@ -23,6 +23,9 @@ async def follow(session, room_id, key):
     while True:
         try:
             await look_at_people(session, room_id)
+        except Exception:
+            log.exception("Cannot see who is in room %s", key)
+        try:
             await read_stream(session, room_id, key)
         except Exception:
             log.exception("Cannot follow room %s", key)
@@ -52,12 +55,15 @@ async def look_at_people(session, room_id):
     room = session.rooms.get(room_id)
     async with room.sending():
         members = await room.members()
-        banned = await room.is_banned(members)
+        banned_at = await room.banned_at(members)
         # Get the room again: the user may have entered it meanwhile.
-        room = session.rooms.get(room_id)
-        room.update_people(members)
-        if banned:
-            room.stop_after_ban()
+        session.rooms.get(room_id).update_people(members)
+        if banned_at is not None:
+            for message in await room.newest_messages():
+                if (time_of(message).timestamp() < banned_at + 1
+                        and message["content"] != UNREADABLE):
+                    deliver_listed(session, room_id, message)
+            session.rooms.get(room_id).stop_after_ban()
 
 
 async def catch_up(session, room_id):
@@ -71,12 +77,17 @@ async def catch_up(session, room_id):
         try:
             async with room.sending():
                 for message in await room.newest_messages():
-                    if room.expected_echoes(message["message_id"]):
-                        continue  # the stream has yet to repeat the user's edits
-                    deliver(session, room_id, json.dumps({"type": "message", **message}))
+                    deliver_listed(session, room_id, message)
             await look_at_people(session, room_id)
         except Exception:
             log.exception("Cannot look for missed changes in room %s", room.key)
+
+
+def deliver_listed(session, room_id, message):
+    """Pass on a message from `message list`."""
+    if not session.rooms.get(room_id).expected_echoes(message["message_id"]):
+        deliver(session, room_id, json.dumps({"type": "message", **message}))
+    # Otherwise the stream has yet to repeat the user's edits.
 
 
 def deliver(session, room_id, line):

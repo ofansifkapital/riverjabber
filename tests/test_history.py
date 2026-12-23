@@ -120,3 +120,14 @@ def test_being_away_for_more_than_a_week_loses_nothing_the_gateway_received(hast
     time.sleep(1.5)
     room.enter()
     assert "Happy birthday!" in room.texts()
+
+
+def test_messages_arrive_even_if_river_cannot_say_who_is_in_the_room(own_gateway):
+    river = own_gateway.new_river_room()
+    room = own_gateway.client("alice").join(river)
+    own_gateway.stop()
+    river.make_trouble(**{"member list": "keep refusing"})
+    river.write(river.owner, "hello")
+    own_gateway.start()
+    room.enter()
+    room.message("hello", 10)

@@ -53,10 +53,8 @@ each XMPP account, and Slidge's database in `slidge/`.
   `message send` has returned its id. River's echo can arrive before or after
   that (tested). A known id is our echo, so skip it.
 - **One lock per room, with a timeout**, so a stuck send cannot block a room
-  forever. If a send fails but the message landed anyway, it shows up later as
-  the user's.
-- **The lock also keeps messages in the order they were typed.** Without it,
-  six quick messages arrived shuffled (tested).
+  forever.
+- **The lock also keeps messages in the order they were typed.**
 - **An unknown message from our own key came from another client.** Show it, as
   the user.
 - **Use River's timestamps**, except those in the future: an author can claim any
@@ -67,9 +65,11 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **A stream can miss a message while it starts**, and show it minutes later
   (source). So look once with `message list`, a few seconds after the start.
 - **Show `<encrypted>` until the key to a message arrives**, then the text.
+- **After each message and edit, check that River has it**, and show an error if
+  not. riverctl reports success even for a message River dropped (tested). Never
+  send it again by ourselves: that could post it twice.
 - **Undo an edit that failed** by sending the old text again, because jabber.el
-  does not. Check in River after each edit: riverctl also reports success for a
-  message River does not have (tested).
+  does not.
 - **Replay only what the client is missing.** A River room keeps its newest 100
   messages unless its owner sets another limit, so a long outage can lose some.
   Accepted.
@@ -84,8 +84,7 @@ each XMPP account, and Slidge's database in `slidge/`.
   every other message is unchanged, then swap the copy in and keep the backup.
 - **A stream that stops must not lose or repeat messages.** Kill the old
   `riverctl` before starting another, replay by id, and skip a line that keeps
-  failing. Log the exit status and stderr; status 75 means River moved the room
-  and we should reconnect.
+  failing. Log the exit status and stderr.
 - **Pass `--` before message text**, so a leading dash is not read as an option.
 
 ### People
@@ -120,7 +119,7 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Short exchanges use in-room DMs**, shown as one-to-one chats. **Longer talks
   use a private room for two.**
 - **Ask River for new DMs every 10 seconds in each room**; riverctl cannot announce
-  them. Ask less often if busy rooms are slow.
+  them.
 - **The first check shows every DM to the user that River still has**, with its
   original time. Remember each `purge_token`, the DM's id, so none appears twice.
 - **A reply starts with the original as quoted text** (`> like this`), because
@@ -154,9 +153,11 @@ each XMPP account, and Slidge's database in `slidge/`.
 
 ### Rooms
 
-- **Own private rooms in River's web app, not in riverjabber.** After a riverctl
-  ban, the person can still read new messages (tested).
-- **If the user is banned, say so once and stop listening.**
+- **Own private rooms in River's web app, not in riverjabber.** There, any ban
+  changes the secret, a deputy's too (tested). In a room made with riverctl, a
+  banned person can still read new messages (tested).
+- **If the user is banned, say so once and stop listening.** Accepted: no notice
+  if only their inviter was banned, while the gateway was off.
 - **Our history keeps a banned person's messages.** River deletes them.
 - **Closing a chat never leaves the River room**; only `leave-group` does.
 - **Everyone has their real role.** River's owner is the owner; everyone else is an
@@ -165,11 +166,10 @@ each XMPP account, and Slidge's database in `slidge/`.
   sends it because members have contact addresses, but River never shows yours.
 - **Keep River's "joined the room" messages** beside the client's own notices,
   which are not stored.
-- **Room lists give a clickable `xmpp:` link.**
 - **Replies use the XMPP standard, XEP-0461**, in both directions, through
   Slidge and `riverctl message reply`.
 
 ## Wanted later
 
-Bans as the owner's deputy, mentions, and avatars through the XMPP standard.
+Bans as the owner's deputy (riverctl can, tested), mentions, and avatars through the XMPP standard.
 River has no profile pictures, attachments or typing notices yet.

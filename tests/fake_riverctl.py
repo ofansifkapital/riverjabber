@@ -45,7 +45,7 @@ class State:
         self.private = False
         self.members = {}
         self.known = {}  # everyone who was ever a member
-        self.banned = []
+        self.bans = []  # as `debug bans` lists them
         self.messages = {}
 
     def apply(self, change):
@@ -72,9 +72,12 @@ class State:
             "provisional": False, "reason": "pruned",
         }]
 
-    def on_ban(self, key):
+    def on_ban(self, key, at, enforcement):
+        self.bans.append({"banned_user_id": self.known[key]["id"], "banned_at_secs": at,
+                          "enforcement": enforcement})
+        if enforcement != "enforcing":
+            return []
         [line] = self.on_drop(key)
-        self.banned.append(line["member"])
         self.messages = {i: m for i, m in self.messages.items() if m.get("author") != key}
         return [{**line, "reason": "banned"}]
 
@@ -218,6 +221,9 @@ class Room:
     def write_garbage(self):
         """Something the gateway cannot handle."""
         self.do("garbage", text='{"type": "mess', timestamp=now())
+
+    def ban(self, person, at=None, enforcement="enforcing"):
+        self.do("ban", key=person["key"], at=int(at or time.time()), enforcement=enforcement)
 
     def join(self, person):
         self.do("join", person=person)
@@ -372,8 +378,10 @@ def main():
     me = mine.get(key)
     if not me:
         fail(f"Room not found: {key}")
-    trouble = command.startswith("message") and room.take_trouble(command.split()[1])
-    if trouble == "refuse":
+    trouble = room.take_trouble(command.removeprefix("message "))
+    if trouble == "keep refusing":
+        room.make_trouble(**{command.removeprefix("message "): trouble})
+    if trouble in ("refuse", "keep refusing"):
         fail("The room refused it")
 
     if command == "message stream":
@@ -391,8 +399,11 @@ def main():
             time.sleep(60)
         if trouble == "slow":
             time.sleep(0.5)
-        if me["id"] in room.state().banned:
+        if any(ban["banned_user_id"] == me["id"] and ban["enforcement"] == "enforcing"
+               for ban in room.state().bans):
             fail("You are banned from this room, so the room would drop this message.")
+        if trouble == "lose":
+            return success(message_id="123")  # River does this in a busy, full room
         reply_to = words[1] if command == "message reply" else None
         message_id = room.write(me, words[-1], reply_to=reply_to)
         if trouble == "fail but land":
@@ -419,8 +430,7 @@ def main():
                            "verifying_key": p["key"], "invited_by": None}
                           for p in room.state().members.values()]))
     elif command == "debug bans":
-        print(json.dumps([{"banned_user_id": i, "enforcement": "enforcing"}
-                          for i in room.state().banned]))
+        print(json.dumps(room.state().bans))
     elif command == "room leave":
         del mine[key]
         mine_path.write_text(json.dumps({"rooms": mine}))

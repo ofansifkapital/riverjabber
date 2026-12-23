@@ -12,7 +12,7 @@ from .archive import Archive
 from .commands import InviteAccept, RoomList
 from .people import RiverContacts, RiverParticipant, contact_id
 from .riverctl import RiverError, riverctl
-from .settings import INITIAL_MESSAGES, RECONNECT_DELAY, SEND_TIMEOUT
+from .settings import CHECK_TIMEOUT, INITIAL_MESSAGES, RECONNECT_DELAY, SEND_TIMEOUT
 from .stream import follow
 
 log = logging.getLogger(__name__)
@@ -86,23 +86,26 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
 
     @property
     def banned(self):
-        return self.extra_attributes.get("banned", False)
+        # A new invitation gives the user a new id.
+        return self.extra_attributes.get("banned") == self.extra_attributes["me"]["member_id"]
 
-    async def is_banned(self, members):
-        """Whether the user is banned, and not only missing for being quiet."""
+    async def banned_at(self, members):
+        """When the user was banned, or None if not, or if only missing for being quiet."""
         if any(self.is_me(m["verifying_key"]) for m in members):
-            return False
+            return None
         my_id = self.extra_attributes["me"]["member_id"]
-        return any(ban["banned_user_id"] == my_id and ban["enforcement"] != "inert"
-                   for ban in await self._session.riverctl("debug", "bans", "--", self.key))
+        return next((ban["banned_at_secs"]
+                     for ban in await self._session.riverctl("debug", "bans", "--", self.key)
+                     if ban["banned_user_id"] == my_id and ban["enforcement"] == "enforcing"),
+                    None)
 
     def stop_after_ban(self):
         """Tell the user about their ban, once, and never listen to this room again."""
         if not self.banned:
-            self.extra_attributes["banned"] = True
+            my_id = self.extra_attributes["banned"] = self.extra_attributes["me"]["member_id"]
             self.get_system_participant().send_text(
                 "You were banned from this room. You will not get new messages.",
-                f"banned-{self.extra_attributes['me']['member_id']}")  # or it shows twice
+                f"banned-{my_id}")  # without an id of its own it shows twice
         self.stop_listening()
 
     def stop_listening(self):
@@ -142,9 +145,20 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         if message.replace:
             return await self.edit(message.replace, text)
         async with self.sending():
-            answer = await self.message("send", text)
+            message_id = (await self.message("send", text))["message_id"]
+            try:
+                async with asyncio.timeout(CHECK_TIMEOUT):
+                    kept = await self.is_in_river(message_id)
+            except (RiverError, TimeoutError):
+                kept = True  # probably; an error would invite the user to send it twice
+            if not kept:
+                raise XMPPError("item-not-found", "River lost this message. Send it again.")
         # Slidge stores the message under this id before the stream can go on.
-        return answer["message_id"]
+        return message_id
+
+    async def is_in_river(self, message_id):
+        """riverctl also reports success for a message that River does not have."""
+        return any(m["message_id"] == message_id for m in await self.newest_messages())
 
     def expected_echoes(self, message_id):
         """The user's edits of a message that River's stream has yet to repeat."""
@@ -158,9 +172,7 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
                 echoes = self.expected_echoes(message_id)
                 echoes.append(text)
                 await self.message("edit", message_id, text)
-                # riverctl also reports success if River does not have the message.
-                if not any(m["message_id"] == message_id
-                           for m in await self.newest_messages()):
+                if not await self.is_in_river(message_id):
                     raise XMPPError("item-not-found", "River no longer has this message.")
         except Exception:
             if text in echoes:

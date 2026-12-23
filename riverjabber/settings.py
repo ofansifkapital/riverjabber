@@ -21,5 +21,8 @@ CATCH_UP_DELAYS = (3, 40)
 # How long, in seconds, a stuck send may hold up its room.
 SEND_TIMEOUT = 15
 
+# How long, in seconds, to look for a sent message in River.
+CHECK_TIMEOUT = 5
+
 # Seconds before a stream that stopped starts again.
 RECONNECT_DELAY = 3

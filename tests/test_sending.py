@@ -47,3 +47,19 @@ def test_a_message_that_landed_although_the_send_failed_appears_as_yours(room, r
     room.settle()
     assert room.texts() == ["did it work?"]
     assert room.message("did it work?")["nick"] == room.nick
+
+
+def test_you_get_an_error_if_river_loses_your_message(room, river):
+    river.make_trouble(send="lose")
+    before = len(room.client.inbox)
+    room.post("<body>lost</body>")
+    assert wait_for(lambda: [e for e in room.client.inbox[before:] if e.get("type") == "error"])
+
+
+def test_a_sent_message_is_fine_if_river_cannot_be_asked_about_it(room, river):
+    river.make_trouble(list="refuse")
+    before = len(room.client.inbox)
+    room.say("hello")
+    room.settle()
+    assert room.texts() == ["hello"]
+    assert not [e for e in room.client.inbox[before:] if e.get("type") == "error"]

@@ -94,10 +94,11 @@ are two people.
 
 The members of a private room share a secret, which encrypts the messages:
 
-- If you ban someone in the web app, River changes the secret at once.  That
-  person cannot read new messages, but can still read the older ones.
-- A ban with =riverctl= alone does not change the secret.  That person cannot
-  write any more, but can still read new messages.
+- If you or your deputy bans someone, River changes the secret.  That person
+  cannot read new messages, but can still read the older ones.
+- This needs a room made in the web app, and was tested with the web app open.
+  In a room made with =riverctl=, a banned person cannot write any more, but can
+  still read new messages.
 - River does not change the secret on a schedule.  It changes when the list of
   members changes, or when the owner clicks "Rotate" in the room's settings.
 
