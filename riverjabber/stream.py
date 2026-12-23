@@ -14,12 +14,17 @@ from .settings import CATCH_UP_DELAYS, INITIAL_MESSAGES, RECONNECT_DELAY
 log = logging.getLogger(__name__)
 
 EVENTS = "messages,reactions,members,nicknames"
+UNREADABLE = "<encrypted>"  # riverctl's text for a message it has no key for, yet
 
 
 async def follow(session, room_id, key):
     """Pass on a room's events for as long as the gateway runs."""
     await session.rooms.ready
     while True:
+        try:
+            await look_at_people(session, room_id)
+        except Exception:
+            log.exception("Cannot see who is in room %s", key)
         try:
             await read_stream(session, room_id, key)
         except Exception:
@@ -45,28 +50,44 @@ async def read_stream(session, room_id, key):
             process.kill()
 
 
+async def look_at_people(session, room_id):
+    """See who is in the room now. riverctl's stream never lists who is already there."""
+    room = session.rooms.get(room_id)
+    async with room.sending():
+        members = await room.members()
+        banned_at = await room.banned_at(members)
+        # Get the room again: the user may have entered it meanwhile.
+        session.rooms.get(room_id).update_people(members)
+        if banned_at is not None:
+            for message in await room.newest_messages():
+                if (time_of(message).timestamp() < banned_at + 1
+                        and message["content"] != UNREADABLE):
+                    deliver_listed(session, room_id, message)
+            session.rooms.get(room_id).stop_after_ban()
+
+
 async def catch_up(session, room_id):
     """Look for what happened while riverctl was subscribing to the room.
 
     Its stream shows that only with the next change in the room, or after 5 minutes.
-    It never lists the people who are already there.
     """
-    for delay in (0, *CATCH_UP_DELAYS):
+    for delay in CATCH_UP_DELAYS:
         await asyncio.sleep(delay)
         room = session.rooms.get(room_id)
         try:
-            if delay:
-                async with room.sending():
-                    for message in await room.newest_messages():
-                        if room.expected_echoes(message["message_id"]):
-                            continue  # the stream has yet to repeat the user's edits
-                        deliver(session, room_id, json.dumps({"type": "message", **message}))
             async with room.sending():
-                members = await room.members()
-                # Get the room again: the user may have entered it meanwhile.
-                session.rooms.get(room_id).update_people(members)
+                for message in await room.newest_messages():
+                    deliver_listed(session, room_id, message)
+            await look_at_people(session, room_id)
         except Exception:
             log.exception("Cannot look for missed changes in room %s", room.key)
+
+
+def deliver_listed(session, room_id, message):
+    """Pass on a message from `message list`."""
+    if not session.rooms.get(room_id).expected_echoes(message["message_id"]):
+        deliver(session, room_id, json.dumps({"type": "message", **message}))
+    # Otherwise the stream has yet to repeat the user's edits.
 
 
 def deliver(session, room_id, line):
@@ -79,21 +100,31 @@ def deliver(session, room_id, line):
 
 
 def show(room, event):
+    if room.banned:
+        return  # riverctl may have printed more before we stopped it
     kind, message_id = event["type"], event.get("message_id")
     if kind in ("member_added", "nickname_changed"):
         room.person(event["member"], event["nickname"], event["member_verifying_key"])
         return
     if kind == "member_removed":
-        room.remove_person(event["member"], event["member_verifying_key"])
+        if event["reason"] == "banned" and room.is_me(event["member_verifying_key"]):
+            room.stop_after_ban()
+        else:
+            room.remove_person(event["member"], event["member_verifying_key"])
         return
     author = event["author"], event["nickname"], event["author_verifying_key"]
     if kind == "reaction":
         room.person(*author).react(message_id, event["reactions"])
         return
 
-    known = room.has_message(message_id)
-    if known and (not event["edited"] or is_shown(room, event)):
+    first_text = room.first_text(message_id)
+    known = first_text is not None
+    # riverctl does not call it edited when a message becomes readable.
+    changed = event["edited"] or first_text == UNREADABLE
+    if known and (not changed or is_shown(room, event)):
         return  # the echo of our own message, or a replay
+    if known and event["content"] == UNREADABLE:
+        return  # keep the text we have
     person = room.person(*author)
     text = event["content"]
     if event["reply_to"]:

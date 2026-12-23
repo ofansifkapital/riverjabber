@@ -13,7 +13,7 @@ The architecture:
 * Status
 
 riverjabber works for joining rooms, seeing who is there, writing, reading
-and editing, but it is not finished:
+and editing, in public and private rooms, but it is not finished:
 
 - Reactions are shown under the name of the message's author.
 - Deletions and direct messages do not work yet, and replies are quotes.
@@ -70,9 +70,6 @@ To be someone else in River, make another XMPP account and repeat steps 4
 and 5 *with a new invitation*.  An invitation contains the new member's key:
 two accounts that use the same one are the same person.
 
-Use each account in one XMPP client only, and do not use its River identity in
-the River web app as well.  For another device, make another account.
-
 Each account has its own River identities, in a folder with its address in
 =~/.local/share/riverjabber/=.  Back these folders up: River cannot give you a
 lost identity again.
@@ -80,6 +77,30 @@ lost identity again.
 If something does not work, read the log with
 =journalctl --user -u riverjabber=.  While Freenet is not running, the
 gateway waits for it.
+
+* Usage notes
+
+** Use each River identity in one place
+
+- Do not use the same River identity in riverjabber and in the River web app.
+- Log in to each XMPP account from one client only.
+- For another device, make another account, with its own invitation.
+
+** Private rooms
+
+*Create and manage your own private rooms in the River web app.*  Then invite
+your riverjabber account.  It joins as an ordinary member, so in that room you
+are two people.
+
+The members of a private room share a secret, which encrypts the messages:
+
+- If you or your deputy bans someone, River changes the secret.  That person
+  cannot read new messages, but can still read the older ones.
+- This needs a room made in the web app, but the web app can be closed: your
+  Freenet node does it, also after a restart.  In a room made with =riverctl=, a
+  banned person cannot write any more, but can still read new messages.
+- River does not change the secret on a schedule.  It changes when the list of
+  members changes, or when the owner clicks "Rotate" in the room's settings.
 
 * Commands
 

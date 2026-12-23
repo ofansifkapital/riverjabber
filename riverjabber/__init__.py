@@ -12,7 +12,7 @@ from .archive import Archive
 from .commands import InviteAccept, RoomList
 from .people import RiverContacts, RiverParticipant, contact_id
 from .riverctl import RiverError, riverctl
-from .settings import INITIAL_MESSAGES, RECONNECT_DELAY, SEND_TIMEOUT
+from .settings import CHECK_TIMEOUT, INITIAL_MESSAGES, RECONNECT_DELAY, SEND_TIMEOUT
 from .stream import follow
 
 log = logging.getLogger(__name__)
@@ -35,10 +35,12 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
     def stream_name(self):
         return f"stream of {self.legacy_id}"
 
-    def has_message(self, message_id):
+    def first_text(self, message_id):
+        """What a River message said when it arrived, or None if we do not have it."""
         store = self.xmpp.store
         with store.session() as orm:
-            return store.mam.get_by_legacy_id(orm, self._stored.id, message_id) is not None
+            message = store.mam.get_by_legacy_id(orm, self._stored.id, message_id)
+            return None if message is None else message.body or ""
 
     def river_id(self, message_id):
         """Look again for River's id: Slidge does so before the message was sent."""
@@ -49,7 +51,7 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
 
     def person(self, member_id, nickname, key):
         """The participant for a River member, under their current nickname."""
-        if key == self.extra_attributes["me"]["verifying_key"]:
+        if self.is_me(key):
             return self.me(nickname)
         name = f"{nickname}.{member_id}" if nickname else member_id
         if key is None:  # they have left: do not list them, or guess who they were
@@ -57,6 +59,9 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         contact = self._session.contacts.add(member_id, key, name)
         return self.participants.get_by_contact(contact) or self.participants.create(
             name, contact, affiliation=self.affiliation_of(key))
+
+    def is_me(self, key):
+        return key == self.extra_attributes["me"]["verifying_key"]
 
     def me(self, nickname):
         """The user's own participant, under their current nickname in River."""
@@ -78,6 +83,34 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
     async def members(self):
         """The people River lists now."""
         return await self._session.riverctl("member", "list", "--", self.key)
+
+    @property
+    def banned(self):
+        # A new invitation gives the user a new id.
+        return self.extra_attributes.get("banned") == self.extra_attributes["me"]["member_id"]
+
+    async def banned_at(self, members):
+        """When the user was banned, or None if not, or if only missing for being quiet."""
+        if any(self.is_me(m["verifying_key"]) for m in members):
+            return None
+        my_id = self.extra_attributes["me"]["member_id"]
+        return next((ban["banned_at_secs"]
+                     for ban in await self._session.riverctl("debug", "bans", "--", self.key)
+                     if ban["banned_user_id"] == my_id and ban["enforcement"] == "enforcing"),
+                    None)
+
+    def stop_after_ban(self):
+        """Tell the user about their ban, once, and never listen to this room again."""
+        if not self.banned:
+            my_id = self.extra_attributes["banned"] = self.extra_attributes["me"]["member_id"]
+            self.get_system_participant().send_text(
+                "You were banned from this room. You will not get new messages.",
+                f"banned-{my_id}")  # without an id of its own it shows twice
+        self.stop_listening()
+
+    def stop_listening(self):
+        if stream := self._session.get_task(self.stream_name):
+            stream.cancel()
 
     def update_people(self, members):
         """Make the list of people the same as River's."""
@@ -112,9 +145,20 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         if message.replace:
             return await self.edit(message.replace, text)
         async with self.sending():
-            answer = await self.message("send", text)
+            message_id = (await self.message("send", text))["message_id"]
+            try:
+                async with asyncio.timeout(CHECK_TIMEOUT):
+                    kept = await self.is_in_river(message_id)
+            except (RiverError, TimeoutError):
+                kept = True  # probably; an error would invite the user to send it twice
+            if not kept:
+                raise XMPPError("item-not-found", "River lost this message. Send it again.")
         # Slidge stores the message under this id before the stream can go on.
-        return answer["message_id"]
+        return message_id
+
+    async def is_in_river(self, message_id):
+        """riverctl also reports success for a message that River does not have."""
+        return any(m["message_id"] == message_id for m in await self.newest_messages())
 
     def expected_echoes(self, message_id):
         """The user's edits of a message that River's stream has yet to repeat."""
@@ -128,9 +172,7 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
                 echoes = self.expected_echoes(message_id)
                 echoes.append(text)
                 await self.message("edit", message_id, text)
-                # riverctl also reports success if River does not have the message.
-                if not any(m["message_id"] == message_id
-                           for m in await self.newest_messages()):
+                if not await self.is_in_river(message_id):
                     raise XMPPError("item-not-found", "River no longer has this message.")
         except Exception:
             if text in echoes:
@@ -154,8 +196,7 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         async with self.sending():
             if await self._session.rooms.find(self.legacy_id):
                 await self._session.riverctl("room", "leave", "--", self.key)
-            if stream := self._session.get_task(self.stream_name):
-                stream.cancel()
+            self.stop_listening()
 
 
 class RiverRooms(LegacyBookmarks[RiverRoom]):
@@ -184,7 +225,7 @@ class RiverRooms(LegacyBookmarks[RiverRoom]):
         room.extra_attributes.update({"key": key, "me": me})
         user = room.me(me["nickname"] or self._session.user_jid.node)
         user.affiliation = room.affiliation_of(me["verifying_key"])
-        if not self._session.get_task(room.stream_name):
+        if not (room.banned or self._session.get_task(room.stream_name)):
             self._session.create_task(
                 follow(self._session, room.legacy_id, key), room.stream_name)
         return room
