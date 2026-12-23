@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: f05ab48
+Written on commit: 6ff085a
 Date: 2026-12-23
 Branch for the user to merge: `claude/dm-design`
 
@@ -12,8 +12,7 @@ first.
 
 ## Questions for the user
 
-With step 3: without Prosody's `carbons` and `mam`, a DM reaches only some of the
-user's clients, even if all are online. Try both in the lab, then ask.
+None.
 
 ## Next steps, in order
 
