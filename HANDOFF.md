@@ -10,7 +10,7 @@ The features work. Guides and real use come next. Never skip tests or reviews.
 
 ## Questions for the user
 
-What happens to the July history, see step 3?
+None.
 
 ## Next steps, in order, one session each
 
@@ -19,8 +19,9 @@ What happens to the July history, see step 3?
    enter; write, correct, reply, react, delete; direct messages; what differs. First
    try the README's installation, whose systemd services have never run, and log in by
    hand: the lab scripts it. ImageMagick can mark pictures.
-2. The user installs riverjabber on another qube, by the guide.
-3. The July history: perhaps a clean break. If on that qube, decide before step 2.
+2. Try the README's steps for July users on copies.
+3. The user installs riverjabber on another qube, by the guide. The July version is
+   there. The user owns no rooms with that identity.
 
 Keep README.org current.
 
