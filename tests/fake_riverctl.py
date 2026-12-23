@@ -260,7 +260,8 @@ def stream(room, initial, kinds, subscribe):
         fresh = room.changes(seen)
         if len(fresh) > (1 if stuck else 0):
             stuck = False
-            time.sleep(0.1)  # an echo usually comes just after the send
+            # An echo usually comes just after the send.
+            time.sleep(room.take_trouble("late_echo") or 0.1)
             for change in fresh:
                 for line in state.apply(change):
                     show(line)

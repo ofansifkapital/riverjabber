@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from .stand_in import not_built, wait_for
@@ -57,6 +59,18 @@ def test_your_quick_edits_do_not_come_back(room):
     assert wait_for(lambda: room.in_river("three"))
     room.settle()
     assert list(room.edits_seen.values()) == ["one", "two", "three "]
+
+
+def test_quick_edits_do_not_come_back_when_the_gateway_looks_for_missed_ones(room, river):
+    message = room.say("zero")
+    room.settle()
+    river.make_trouble(late_echo=4)  # the gateway looks after 3 seconds
+    for text in ("one", "two", "three"):
+        room.edit(message, text)
+    assert wait_for(lambda: room.in_river("three"))
+    time.sleep(4)
+    room.settle()
+    assert list(room.edits_seen.values()) == ["one", "two", "three"]
 
 
 @pytest.mark.parametrize("why", ["refused", "gone"])

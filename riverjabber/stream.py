@@ -60,6 +60,8 @@ async def catch_up(session, room_id):
             if delay:
                 async with room.sending():
                     for message in await room.newest_messages():
+                        if room.expected_echoes(message["message_id"]):
+                            continue  # the stream has yet to repeat the user's edits
                         deliver(session, room_id, json.dumps({"type": "message", **message}))
             async with room.sending():
                 members = await room.members()
