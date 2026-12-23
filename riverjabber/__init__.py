@@ -461,6 +461,20 @@ class RiverGateway(BaseGateway[RiverSession]):
         *BaseGateway.COMMANDS, InviteAccept, InviteCreate, RoomCreate, RoomCreatePrivate,
         RoomList)
 
+    def __init__(self):
+        super().__init__()
+        self.last_corrections = {}
+        self.add_event_handler("groupchat_message", self.follow_corrections)
+
+    def follow_corrections(self, message):
+        """Profanity names its last correction, even if that failed. Name what that named."""
+        if "replace" in message:
+            chat = message["from"].bare, message["to"].bare
+            last, original = self.last_corrections.get(chat, (None, None))
+            if message["replace"]["id"] == last:
+                message["replace"]["id"] = original
+            self.last_corrections[chat] = message["id"], message["replace"]["id"]
+
     async def validate(self, user_jid, registration_form):
         return {}
 

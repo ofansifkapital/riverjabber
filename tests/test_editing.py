@@ -128,23 +128,56 @@ def test_an_edit_to_nothing_changes_nothing(room, river):
     assert room.texts() == ["hello"]
 
 
+def correct_like_profanity(room, last, text):
+    """Name the last correction, though the standard wants the original."""
+    number = f"{text}-{last}"
+    room.client.send(
+        "message", room.address,
+        f"<origin-id xmlns='{NS['sid']}' id='{number}'/><body>{text}</body>"
+        f"<replace xmlns='{NS['correct']}' id='{last}'/>", type="groupchat", id=number)
+    return number
+
+
 def test_a_correction_can_name_the_correction_before_it(room, river):
-    """As Profanity does, though the standard wants the original."""
     first = room.say("one")
     last = first["stanza"]
     for text in ("two", "three", "four"):
-        number = f"{text}-{last}"
-        room.client.send(
-            "message", room.address,
-            f"<origin-id xmlns='{NS['sid']}' id='{number}'/><body>{text}</body>"
-            f"<replace xmlns='{NS['correct']}' id='{last}'/>", type="groupchat", id=number)
+        last = correct_like_profanity(room, last, text)
         assert wait_for(lambda: room.in_river(text))
-        last = number
     room.settle()
     assert room.texts() == ["four"]
     assert list(room.edits_seen.values()) == ["two", "three", "four"]
     river.make_trouble(edit="refuse")
-    room.post(f"<body>five</body><replace xmlns='{NS['correct']}' id='{last}'/>")
+    correct_like_profanity(room, last, "five")
     assert wait_for(lambda: list(room.update().edits_seen.values())[3:] == ["four"])
     river.do("delete", message_id=first["id"], author=room.me["key"])
     assert wait_for(lambda: not room.texts())
+
+
+@pytest.mark.parametrize("trouble", ["edit", "list"])  # refused, or done but not confirmed
+def test_after_a_correction_that_failed_the_next_one_works(room, river, trouble):
+    last = correct_like_profanity(room, room.say("one")["stanza"], "two")
+    assert wait_for(lambda: room.in_river("two"))
+    room.settle()
+    river.make_trouble(**{trouble: "refuse"})
+    last = correct_like_profanity(room, last, "three")
+    assert wait_for(lambda: list(room.update().edits_seen.values())[1:])  # it is undone
+    for text in ("four", "five"):
+        last = correct_like_profanity(room, last, text)
+        assert wait_for(lambda: room.in_river(text))
+    assert wait_for(lambda: room.texts() == ["five"])
+
+
+def test_a_correction_can_name_one_from_before_a_restart(own_gateway):
+    river = own_gateway.new_river_room()
+    room = own_gateway.client("alice").join(river)
+    last = correct_like_profanity(room, room.say("one")["stanza"], "two")
+    assert wait_for(lambda: room.in_river("two"))
+    room.settle()
+    own_gateway.stop()
+    own_gateway.start()
+    room.enter()
+    for text in ("three", "four"):
+        last = correct_like_profanity(room, last, text)
+        assert wait_for(lambda: room.in_river(text))
+    assert wait_for(lambda: room.texts() == ["four"])

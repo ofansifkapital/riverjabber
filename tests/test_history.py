@@ -178,6 +178,18 @@ def test_a_client_that_cannot_ask_the_archive_gets_each_message_as_it_is_now(cha
         assert abs(new["when"] - old["when"]) < timedelta(seconds=1)
 
 
+def test_a_client_that_cannot_ask_the_archive_gets_the_last_day_or_less(room, river):
+    river.write(river.owner, "Two days ago", timestamp=ago(days=2))
+    for text in ("one", "two"):
+        river.write(river.owner, text)
+        room.message(text)
+    room.message("Two days ago")
+    room.leave()
+    assert enter_anew(room).enter_like_profanity() == ["one", "two"]
+    room.leave()
+    assert enter_anew(room).enter_like_profanity("<history maxstanzas='1'/>") == ["two"]
+
+
 def test_a_client_that_asks_the_archive_still_gets_every_change(changed):
     """jabber.el and Gajim apply them, also to messages that they stored before."""
     again = enter_anew(changed)
