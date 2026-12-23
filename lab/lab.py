@@ -4,14 +4,15 @@
     SLIDGE_ENVIRONMENT/bin/python lab/lab.py [--private] [--keep]
 
 Freenet must be running. Everything else is private to one run: a Prosody, a
-jabber.el, a gateway, four new River identities (alice and dave in XMPP, bob and
-carol in River) and a new River room, encrypted with --private. --keep leaves it
-all running until you press Enter.
+jabber.el, a Gajim (from Flathub) on a virtual screen, a gateway, four new River
+identities (alice and dave in XMPP, bob and carol in River) and a new River room,
+encrypted with --private. --keep leaves it all running until you press Enter.
 """
 
 import argparse
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -27,6 +28,7 @@ REPO = Path(__file__).resolve().parent.parent
 RIVERCTL = os.environ.get("RIVERCTL_PATH", str(Path.home() / ".cargo/bin/riverctl"))
 SLIDGE = Path(sys.executable).parent / "slidge"
 GATEWAY = "river.localhost"
+FLATPAKS = Path(os.environ.get("FLATPAK_USER_DIR", Path.home() / ".local/share/flatpak"))
 
 START_FREENET = """\
 Freenet is not running. Start it with:
@@ -79,6 +81,7 @@ class Lab:
         # A short path: Emacs puts its socket here, and those have a length limit.
         self.home = Path(tempfile.mkdtemp(prefix="rjlab-", dir=folder))
         self.processes = {}
+        self.gajim_folder = None
         self.client_port = free_port()
         self.gateway_port = free_port()
         # Nothing from the user's own environment, so nothing of theirs is found.
@@ -118,6 +121,10 @@ class Lab:
         # Prosody goes last: without it, the gateway hangs while stopping.
         for name in reversed(list(self.processes)):
             self.stop(name)
+        if self.gajim_folder:
+            # Flatpak leaves a helper behind, with this folder in its command.
+            subprocess.run(["pkill", "-KILL", "-f", str(self.gajim_folder)])
+            shutil.rmtree(self.gajim_folder)
 
     def wait_for(self, problem, check, timeout=15):
         end = time.monotonic() + timeout
@@ -149,6 +156,42 @@ class Lab:
         return self.run(
             "emacsclient", "-s", f"{self.home}/emacs.sock", "--eval", f"({call})"
         ).strip()
+
+    def start_gajim(self):
+        self.start("screen", "Xvfb", "-displayfd", "1", "-screen", "0", "1100x800x24",
+                   "-nolisten", "tcp")
+
+        def display():
+            return re.search(r"^\d+$", (self.home / "screen.log").read_text(), re.M)
+
+        self.wait_for("the virtual screen did not start", display)
+        # Flatpak cannot use a folder in /tmp for this.
+        self.gajim_folder = Path(tempfile.mkdtemp(
+            prefix="rjlab-", dir=os.environ["XDG_RUNTIME_DIR"]))
+        (self.home / "gajim").mkdir()
+        # A session bus of its own, or it would find the user's Gajim and passwords.
+        self.start("gajim", "env", f"DISPLAY=:{display()[0]}",
+                   f"XDG_RUNTIME_DIR={self.gajim_folder}", f"FLATPAK_USER_DIR={FLATPAKS}",
+                   "dbus-run-session", "--", "flatpak", "run", "--user", "--die-with-parent",
+                   "--nosocket=pulseaudio", f"--filesystem={self.home}/gajim",
+                   f"--filesystem={REPO}/lab:ro", f"--env=LAB_SOCKET={self.home}/gajim/socket",
+                   "--env=GSK_RENDERER=cairo", "--command=python3", "org.gajim.Gajim",
+                   str(REPO / "lab/gajim_client.py"))
+
+    def gajim(self, function, *arguments):
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(20)
+            s.connect(f"{self.home}/gajim/socket")
+            s.sendall(json.dumps([function, *arguments]).encode())
+            s.shutdown(socket.SHUT_WR)
+            answer = json.loads(s.makefile().read())
+        if "error" in answer:
+            raise Failed(f"Gajim, {function}: {answer['error']}")
+        return answer["result"]
+
+    def gajim_shows(self, *parts):
+        """Count the messages on Gajim's screen that have each of these texts."""
+        return sum(all(part in texts for part in parts) for texts in self.gajim("shown"))
 
     def start_gateway(self):
         self.start(
@@ -198,6 +241,7 @@ class Lab:
                         *["--private"] * self.private)["owner_key"]
 
     def check(self):
+        self.start_gajim()  # it needs a while
         room_key = self.create_room()
         room = f"{room_key.lower()}@{GATEWAY}"
         self.accept_and_join(room_key, room)
@@ -251,6 +295,7 @@ class Lab:
         self.emacs("lab-use", "alice")
         self.check_people(room_key, room, alice, bob)
 
+        self.check_gajim(room, from_bob, bob, f"dave.{author}", in_river)
         self.check_edits(room, from_alice, in_river)
         self.check_reactions(room_key, room, from_bob, alice, in_river)
 
@@ -289,6 +334,26 @@ class Lab:
         step("late: older messages still arrive, with River's time")
 
         self.check_bans(room_key, room)
+
+    def check_gajim(self, room, from_bob, bob, dave, in_river):
+        self.wait_for("Gajim did not start", (self.home / "gajim/socket").exists, 30)
+        self.wait_for("Gajim has no window", lambda: self.gajim("ready"))
+        self.gajim("connect", "dave", self.client_port)
+        self.wait_for("Gajim did not connect", lambda: self.gajim("connected"))
+        self.gajim("join", room)
+        self.wait_for("bob's message did not reach Gajim",
+                      lambda: self.gajim_shows(bob, from_bob))
+        from_gajim = "Hello from Gajim ✓"
+        self.gajim("send", from_gajim)
+        self.wait_for("Gajim's message did not reach River", lambda: in_river(from_gajim))
+        self.wait_for("Gajim's message did not reach jabber.el", lambda: self.emacs(
+            "lab-stored", room, from_gajim, dave) == "1")
+        time.sleep(3)  # an unwanted second copy would come a little later
+        counts = [self.gajim_shows(bob, from_bob), self.gajim_shows(dave, from_gajim),
+                  len(in_river(from_gajim))]
+        if counts != [1, 1, 1]:
+            raise Failed(f"Gajim: expected each message once, but found {counts}")
+        step("Gajim: dave reads and writes, each message once")
 
     def check_bans(self, room_key, room):
         def ban(who):
@@ -511,6 +576,10 @@ def run(lab, keep=False):
             passed = True
         except (Failed, subprocess.TimeoutExpired) as error:
             print(f"FAIL  {error}")
+            try:
+                lab.gajim("picture", f"{lab.home}/gajim/screen.png")
+            except (Failed, OSError):
+                pass  # Gajim was not running
         if keep:
             input(f"emacsclient -s {lab.home}/emacs.sock -c\nPress Enter to stop. ")
     finally:
