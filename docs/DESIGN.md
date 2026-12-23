@@ -73,7 +73,7 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Replay only what the client is missing.** A River room keeps its newest 100
   messages unless its owner sets another limit, so a long outage can lose some.
   Accepted.
-- **Slidge's archive has no time limit.** Slidge's default is 7 days (source).
+- **Slidge's archive has no time limit.** Slidge's is 7 days.
 - **A deletion only hides the message.** The local databases keep the text.
 - **Switching from the July version must not duplicate history.** Contacts change
   the sender id that jabber.el compares, so replayed old messages could be stored
@@ -153,8 +153,8 @@ each XMPP account, and Slidge's database in `slidge/`.
 
 ### Rooms
 
-- **Own private rooms in River's web app, not in riverjabber.** There, any ban
-  changes the secret, a deputy's too (tested). In a room made with riverctl, a
+- **Own private rooms in River's web app, not in riverjabber.** There, a ban
+  changes the secret, even with the web app closed (tested). In a room made with riverctl, a
   banned person can still read new messages (tested).
 - **If the user is banned, say so once and stop listening.** Accepted: no notice
   if only their inviter was banned, while the gateway was off.
