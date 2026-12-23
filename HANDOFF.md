@@ -1,45 +1,48 @@
 # Handoff
 
-Written on commit: 520ae83
+Written on commit: 6ff085a
 Date: 2026-12-23
-Branch for the user to merge: `claude/shared-invitations`
+Branch for the user to merge: `claude/dm-design`
 
 ## What we are doing
 
 The remaining bugs and features after the port to Slidge 0.6.0; `pytest -rx`
-lists them. Accounts, times, late messages and edits are finished and reviewed.
-Only the last small fix to edits was not reviewed again. The user accepts that
-DMs take longer if they must. Never skip tests or reviews for speed. If time is
-short, step 5 goes first.
+lists them. Never skip tests or reviews for speed. If time is short, step 4 goes
+first.
 
 ## Questions for the user
 
-None, apart from step 1 below.
+None.
 
 ## Next steps, in order
 
-1. **Decide with the user, before any code:** how DMs work, and how to build an
-   address from a River key. They belong together. Write it into DESIGN.md. Now
-   every address is a room (`localpart_to_legacy_id`).
-2. Members as contacts, with real roles. Check that jabber.el copes when the room
-   changes the user's name; `lab/lab.py` expects `alice` until then. Renames are
-   low priority.
-3. Reactions, standard replies and deletions. jabber.el deletes through
-   moderation (`on_moderate`). With standard replies, `is_shown` in `stream.py` no
-   longer has to recognise our own quotes.
-4. DMs. The tag `archive/dm-bridging` holds untested July work; its `dm send` and
-   `dm list` wrappers are reusable.
-5. Profanity (installed) as a second client in the lab: join, send, receive, no
-   doubles.
+1. Members as contacts, with real roles. The contact's id is its address; a dot
+   marks a person. Override `create`, which accepts anything. The user's key
+   differs per room, but Slidge's `user_legacy_id` holds one. Check that jabber.el
+   copes when the room changes the user's name; `lab/lab.py` expects `alice` until
+   then.
+2. Reactions, standard replies and deletions. A room reply from jabber.el reaches
+   River without its quote or a link (tested); add replies to the lab. jabber.el
+   deletes through `on_moderate`. Simplify `is_shown`.
+3. DMs. The tag `archive/dm-bridging` has untested wrappers. From the source:
+   - `dm list` gives short ids: get full keys from `member list`. If two match, use
+     `--with` and each key. Pass `--limit 200`; the default is 50.
+   - List and send under the room's lock. Save tokens on disk, after delivery.
+   - Contacts need `_STRIP_SHORT_DELAY = False`, or old DMs can lose their date.
+   - `REPLIES = False` should keep jabber.el's quote.
+   - Refuse edits in `on_message`; Slidge can turn them into new DMs.
+   - Skip `<sent: ciphertext only>`. Store the room on the contact.
+   - DM times are whole seconds, so two in one second can swap.
+4. Profanity (installed) as a second client in the lab: join, send, receive, reply
+   (it seems to lack the standard), no doubles.
 
-Update the list of missing features in README.org.
+Update the missing features in README.org.
 
 ## Small things seen
 
 - Typing notices get an error reply (tested).
 - Registering an account twice stops the gateway, a Slidge bug (tested).
-- Renaming a member changes mentions of them in edited messages (read in the
-  source).
+- Renaming a member changes mentions in edited messages (source).
 
 ## Not tested yet
 
@@ -52,6 +55,5 @@ Private rooms, busy rooms, and whether the user's old River memberships exist.
 ~/.local/share/riverjabber-dev/slidge-0.6.0/bin/python lab/lab.py
 ```
 
-The tests are faster as five or six groups at once; do not run the lab at the same
-time. Freenet does not survive a reboot: start it yourself, with the command
-`lab.py` prints. Old study: `git show ddfcb8a:docs/refresh-2026-12/`
+Run the tests as five or six groups at once, but not with the lab. Freenet does not
+survive a reboot: start it with the command `lab.py` prints.

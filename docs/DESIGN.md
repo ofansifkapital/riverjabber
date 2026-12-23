@@ -1,9 +1,9 @@
 # Design
 
 What riverjabber is meant to be, and why. This describes the target; the tests
-show how much of it is built. When a decision changes, edit it here. Git keeps
-the old version. Facts come from live tests or the upstream source on 2026-12-22,
-unless marked otherwise.
+show how much of it is built. When a decision changes, edit it here.
+Facts come from live tests or the upstream source on 2026-12-22, unless marked
+otherwise.
 
 ## Goals
 
@@ -30,20 +30,21 @@ each XMPP account, and Slidge's database in `slidge/`.
 ### Foundations
 
 - **Official releases of Slidge and riverctl only.** We keep no copies of them.
-  Slidge is 0.6.0 or later; 0.4.1 is retired.
-- **One person, one machine, loopback only.** This is a personal gateway.
+  Slidge is 0.6.0 or later.
+- **One person, one machine, loopback only.**
 - **Each XMPP account is a separate River identity**, with the account name as its
-  nickname. The user makes several accounts to be several people in River.
-  `riverctl` keeps one identity per room in each data folder, so riverjabber
-  gives every account its own folder and always picks the right one.
+  nickname. `riverctl` keeps one identity per room in each data folder, so
+  riverjabber gives every account its own folder and always picks the right one.
 - **Using a new invitation for each account is the user's job.** An invitation
   holds the new member's key, so accounts that share one become the same person
-  (tested). The README warns about it; the gateway does not check.
+  (tested). The gateway does not check.
+- **Using each River identity in one place is the user's job too**: the web UI or one
+  XMPP client. Another device gets its own identity.
 - **Separate identities are not anonymity.** They share one Freenet node. The user
   accepts this, and uses separate qubes when anonymity matters.
 - **A separate process, not a Prosody module**, so each restarts on its own.
-- **Slidge does the XMPP work.** Earlier versions, on raw slixmpp and through an
-  IRC server, needed far more code or more daemons.
+- **Slidge does the XMPP work.** Earlier versions without it needed far more
+  code or daemons.
 - **The settings module must not be named `config`**: Slidge would read it as its
   own options.
 - **Get a room's real key from `riverctl room list`.** River keys are
@@ -59,8 +60,8 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **One lock per room, with a timeout**, so a stuck send cannot block a room
   forever. If a send fails but the message landed anyway, it shows up later as
   the user's.
-- **The lock also keeps messages in the order they were typed.** Without it, six
-  quick messages reached River as 1, 3, 5, 0, 2, 4.
+- **The lock also keeps messages in the order they were typed.** Without it,
+  six quick messages arrived shuffled (tested).
 - **An unknown message from our own key came from another client.** Show it, as
   the user.
 - **Use River's timestamps**, except those in the future: an author can claim any
@@ -77,13 +78,13 @@ each XMPP account, and Slidge's database in `slidge/`.
   messages unless its owner sets another limit, so a long outage can lose some.
   Accepted.
 - **Slidge's archive has no time limit.** By default Slidge drops messages after 7
-  days (read in the source), so a client away for longer would miss some.
-- **A deletion hides the message but does not erase it.** jabber.el shows that it
-  was deleted, and the local databases keep the text.
+  days (read in the source).
+- **A deletion hides the message but does not erase it.** The local databases
+  keep the text.
 - **Switching from the July version must not duplicate history.** Contacts change
   the sender id that jabber.el compares, so replayed old messages could be stored
-  again (read in the source, not seen). Remove the old River chats from a copy of
-  `jabber.db` first, with the user's approval; replay is then safe. If the user
+  again (not seen). Remove the old River chats from a copy of
+  `jabber.db` first; replay is then safe. If the user
   keeps them, start without replay. Steps: close Emacs, back up, list the exact
   chats, get approval, delete with `jabber-db-delete-peer-messages`, check that
   every other message is unchanged, then swap the copy in and keep the backup.
@@ -98,13 +99,14 @@ each XMPP account, and Slidge's database in `slidge/`.
 
 - **A person is their full verifying key**, never a nickname. One person in two
   rooms normally has two keys and appears as two people. Never link them.
-- **Names are always `nickname.XXXXXXXX`**, with River's member id, and that
-  includes the user's own name. Nicknames get reused, and the history must show
-  the difference. The id is only 40 bits and
-  can be forged, so code compares full keys.
+- **Names are always `nickname.XXXXXXXX`**, with River's member id, the user's own
+  included, because nicknames get reused. The id is only 40 bits and can be forged,
+  so code compares full keys.
+- **A person's address is `xxxxxxxx.fullkey`**, in lowercase; a room's is its key
+  alone. An owner's key is also the room's (tested), so people need a marker. The
+  member id only helps recognise them.
 - **Every member is an XMPP contact but is never added to the roster**
-  (`is_friend` stays off, as in matridge). slidgnal fills the roster with
-  strangers, and the user dislikes that.
+  (`is_friend` stays off). The user dislikes slidgnal doing so.
 - **Room addresses must never become contacts.** Clients query them before
   joining, which once broke room names. Accept only known River members.
 
@@ -115,18 +117,24 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **To change reactions, compare with River's current set** and send only the
   difference.
 - **Reactions older than the stream** get their names from one `message list`
-  request when it starts. If that proves complicated, ask first.
+  request when it starts.
 - **Compare emojis without the invisible variation selector.** Slidge removes it
   from ❤️ and River's picker keeps it.
 
 ### Direct messages
 
-- **Short exchanges use in-room DMs**, which the gateway checks by itself. There
-  is no manual command and, so far, no live DM stream in riverctl.
-- **Longer talks use a private room for two**, which is an ordinary room.
-- Sending and listing a DM report the same `purge_token`, so it can be the DM's
-  id. River keeps at most 100 DMs per pair.
-- The rest is undecided and needs its own session with the user.
+- **Short exchanges use in-room DMs**, shown as one-to-one chats. **Longer talks
+  use a private room for two.**
+- **Ask River for new DMs every 10 seconds in each room**; riverctl cannot announce
+  them. Ask less often if busy rooms are slow.
+- **The first check shows every DM to the user that River still has**, with its
+  original time. Remember each `purge_token`, the DM's id, so none appears twice.
+- **A reply starts with the original as quoted text** (`> like this`), because
+  riverctl cannot link DMs.
+- **Never purge a DM by ourselves.**
+- **Accepted limits:** no edits, reactions or deletions. River refuses people who
+  left or have no post-quantum key. It keeps the newest 100 each way per pair, and
+  300 per room by default.
 
 ### Commands
 
@@ -141,27 +149,27 @@ each XMPP account, and Slidge's database in `slidge/`.
 
 - **The tests are the feature list.** Each expected behaviour has one, named in
   plain words and written before the code. Until it works it is marked as expected
-  to fail (`xfail`, strict), so making it work forces the mark to go.
+  to fail (`xfail`, strict).
 - **Two layers.** Quick automated tests start the real gateway between a fake
   `riverctl` and a stand-in XMPP server, so they outlive a Slidge upgrade. The lab
   runs the real chain: a private Prosody, a separate jabber.el and the gateway,
   with throwaway River identities. It never touches the user's accounts or history.
 - **The fake is not evidence.** It is for speed, and for what real River cannot do
   on demand, such as a stuck send. How River behaves is checked on the real chain.
+- **Check replies in rooms and DMs on the real chain**, from jabber.el and
+  Profanity. In July, the user's replies sometimes vanished.
 - **The lab's setup script lives in the repository**; its keys and data do not.
 
 ### Rooms
 
 - **Closing a chat never leaves the River room**; only `leave-group` does.
-- **Everyone has their real role**, as in matridge and slidgnal. River's room
-  owner is the owner; everyone else, the user included, is an ordinary
-  participant who can still write.
-- **Room lists give a clickable `xmpp:` link** with the lowercased key.
+- **Everyone has their real role.** River's room owner is the owner; everyone else,
+  the user included, is an ordinary participant who can still write.
+- **Room lists give a clickable `xmpp:` link.**
 - **Replies use the XMPP standard, XEP-0461**, in both directions, through
-  Slidge and `riverctl message reply`. Nothing is tuned to one client.
+  Slidge and `riverctl message reply`.
 
 ## Wanted later
 
 Deputies and bans, mentions, and avatars through the XMPP standard. River has no
-profile pictures, attachments or typing notices yet; its avatar colours are
-private to each viewer.
+profile pictures, attachments or typing notices yet.
