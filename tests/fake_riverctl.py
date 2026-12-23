@@ -525,6 +525,8 @@ def main():
     elif command == "dm list":
         state = room.state()
         other = options.get("--with")
+        if other and room.take_trouble("dm list with") == "slow":
+            time.sleep(5)
         print(json.dumps(state.dm_threads(
             me["key"], other and state.find_member(other), int(options.get("--limit", 50)))))
     elif command == "dm send":
@@ -542,7 +544,7 @@ def main():
         # riverctl keeps the text for `dm list` only after a success.
         unsure = trouble in ("fail but land", "hang but land")
         token = room.write_dm(me, recipient, words[2], locked=unsure)
-        if trouble == "hang but land":
+        if trouble in ("hang but land", "hang after success"):
             time.sleep(60)
         if unsure:
             fail("Timed out waiting for the node")

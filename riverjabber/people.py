@@ -15,6 +15,15 @@ def contact_id(member_id, key):
     return f"{member_id}.{key}".lower()
 
 
+def stored(thing, name, default=None):
+    """What we stored about a room or a person.
+
+    Not Slidge's own `get`: if there is nothing, that stores the default, along with
+    everything else as this object knew it, which can be out of date.
+    """
+    return dict.get(thing.extra_attributes, name, default)
+
+
 def picker_spelling(emoji):
     """An emoji as River's picker spells it, and jabber.el's.
 
@@ -70,12 +79,12 @@ class RiverContact(LegacyContact):
     @property
     def key(self):
         """Unknown for someone from an older riverjabber whom River no longer lists."""
-        return self.extra_attributes.get("key")
+        return stored(self, "key")
 
     def room(self):
         """Where to write to them: where they last wrote, if they are still there."""
-        rooms = [person._room for person in self.participants]
-        last = self.extra_attributes.get("room")
+        rooms = [person._room for person in self.participants if not person._room.banned]
+        last = stored(self, "room")
         return next((r for r in rooms if r.legacy_id == last), rooms[0] if rooms else None)
 
     async def on_message(self, message):
@@ -115,6 +124,6 @@ class RiverContacts(LegacyRoster[RiverContact]):
         if contact is None:
             contact = self._create(legacy_id, name=name)
         contact.name = name  # also in the room
-        if "key" not in contact.extra_attributes:
+        if contact.key != key:
             contact.extra_attributes["key"] = key  # the id has it in lowercase
         return contact

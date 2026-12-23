@@ -11,6 +11,7 @@ from subprocess import PIPE
 
 from slidge.util.util import remove_emoji_variation_selector_16 as bare
 
+from .people import stored
 from .riverctl import command, parse
 from .settings import (
     INITIAL_MESSAGES, LOOK_INTERVAL, QUIET_DELAY, RECONNECT_DELAY)
@@ -142,7 +143,7 @@ async def look_at_direct_messages(session, room_id):
 
 def new_direct_messages(contact, thread):
     """What someone wrote to the user that is readable, and not shown yet."""
-    shown = contact.extra_attributes.get("shown", [])
+    shown = stored(contact, "shown", [])
     return [m for m in thread["messages"]
             if m["direction"] == "incoming" and m["purge_token"] not in shown
             and m["body"] and m["body"] not in UNREADABLE_DIRECT]
@@ -161,7 +162,7 @@ def show_direct(room, contact, message):
     contact.send_text(text, message["purge_token"], when=when)
     # Only now: after a crash, showing it twice is better than never.
     contact.extra_attributes["shown"] = [
-        *contact.extra_attributes.get("shown", []), message["purge_token"]]
+        *stored(contact, "shown", []), message["purge_token"]]
     contact.extra_attributes["room"] = room.legacy_id
 
 
@@ -181,7 +182,7 @@ async def hide_deleted(session, room_id, messages):
     first.pop(None, None)  # those who left
     first = {room.occupant_id(m["author"], key): m for key, m in first.items()}
     unconfirmed, known_since = room.unconfirmed, room.settings_known_since
-    gone = [g for g in room.archive.gone(listed, first)
+    gone = [g for g in room.archive.gone(listed, {w: time_of(m) for w, m in first.items()})
             if g[0] not in unconfirmed and g[2] > known_since]
     # Ask for the settings only if they can matter: this runs every few seconds.
     if not gone:

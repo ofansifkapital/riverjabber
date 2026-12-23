@@ -340,6 +340,23 @@ def test_someone_banned_who_returns_with_a_slow_clock_keeps_old_messages(room, r
     assert "before the ban" in room.texts()
 
 
+def test_a_message_stays_if_its_author_once_had_a_fast_clock(room, river):
+    """River drops the one with the earliest claimed time, even if another came before."""
+    ahead = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    dave = new_person("dave")
+    river.do("join", person=dave)
+    river.write(dave, "ahead", timestamp=ahead)
+    room.message("ahead")
+    second = river.write(dave, "second")
+    room.message("second")
+    time.sleep(3)
+    river.write(dave, "third")
+    river.do("prune", message_id=second)
+    room.message("third")
+    time.sleep(4)
+    assert room.texts() == ["ahead", "second", "third"]
+
+
 def test_someone_who_enters_while_a_deletion_is_being_found_sees_it(room, river):
     river.write(river.owner, "older")
     time.sleep(0.01)

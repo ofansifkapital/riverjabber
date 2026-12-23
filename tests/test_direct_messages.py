@@ -66,6 +66,7 @@ def test_an_impossible_date_blocks_nobody(room, river, carol, claimed):
     river.write_dm(river.carol, room.me, "from carol")
     river.write_dm(dave, room.me, "from dave")
     arrive(chat, river, "from dave")
+    assert wait_for(lambda: len(carol.texts()) == 2)
     assert sorted(carol.texts()) == ["from carol", "from the year 10000"]
 
 
@@ -208,7 +209,7 @@ def test_no_error_if_nobody_knows_whether_river_has_the_message(room, river, car
     assert not carol.errors()
 
 
-@pytest.mark.parametrize("trouble", ["fail but land", "hang but land"])
+@pytest.mark.parametrize("trouble", ["fail but land", "hang but land", "hang after success"])
 def test_no_error_if_river_has_the_message_after_all(room, river, carol, trouble):
     river.make_trouble(**{"dm send": trouble})
     carol.say("Hello")
@@ -241,11 +242,15 @@ def test_a_useful_error_for_someone_stored_by_an_older_version(own_gateway):
     own_gateway.stop()
     with sqlite3.connect(own_gateway.home / "slidge/slidge.sqlite") as contacts:
         contacts.execute("UPDATE contact SET extra_attributes = NULL")
-    river.make_trouble(**{"member list": "keep refusing"})
+    river.make_trouble(**{"member list": "refuse"})
     own_gateway.start()
     chat = ClientChat(room.client, river.owner)
-    chat.say("Hello")
+    chat.say("Too early")
     assert "not in a River room with you" in chat.error()
+    river.write_dm(river.owner, room.me, "from bob")
+    assert wait_for(chat.texts, 14) == ["from bob"]  # once River lists people again
+    chat.say("Hello")
+    assert wait_for(lambda: ("Hello", river.owner["key"]) in sent(river))
 
 
 def test_a_direct_message_that_hangs_gives_an_error(room, river, carol):
@@ -269,6 +274,7 @@ def test_reactions_and_deletions_get_an_error(room, river, carol):
                "</reactions>")
     assert "cannot react" in carol.error()
     number = carol.say("Oops")
+    assert wait_for(lambda: len(sent(river)) == 2)
     carol.post(f"<retract xmlns='{NS['retract']}' id='{number}'/><body>/me retracted</body>")
     assert wait_for(lambda: any("not support message retraction" in e for e in carol.errors()))
     assert [text for text, _ in sent(river)] == ["Hello", "Oops"]
@@ -298,6 +304,45 @@ def test_a_reply_starts_with_the_quote_without_an_address(room, river, carol, au
         f"<body start='0' end='{len(quote)}'/></fallback>")
     assert wait_for(lambda: len(sent(river)) == 2)
     assert sent(river)[1][0] == "> Tea?\nYes"
+
+
+def test_two_rooms_at_once_with_the_same_person_lose_nothing(own_gateway):
+    cats, dogs = own_gateway.new_river_room("Cats"), own_gateway.new_river_room("Dogs")
+    abel, carol = new_person("abel"), new_person("carol")
+    for river, people in ((cats, (abel, carol)), (dogs, (carol,))):
+        for person in people:
+            river.join(person)
+    alice = own_gateway.client("alice")
+    in_cats, in_dogs = alice.join(cats), alice.join(dogs)
+    time.sleep(4)
+    chat = ClientChat(alice, carol)
+    cats.make_trouble(**{"dm list with": "slow"})  # for abel, who comes first
+    cats.write_dm(abel, in_cats.me, "from abel")
+    cats.write_dm(carol, in_cats.me, "in cats")
+    look(cats)
+    assert wait_for(lambda: "dm list with" not in cats.trouble_path.read_text(), 14)
+    dogs.write_dm(carol, in_dogs.me, "in dogs")
+    look(dogs)
+    time.sleep(16)
+    assert sorted(chat.texts()) == ["in cats", "in dogs"]
+
+
+def test_an_answer_goes_to_a_room_that_did_not_ban_you(own_gateway):
+    cats, dogs = own_gateway.new_river_room("Cats"), own_gateway.new_river_room("Dogs")
+    carol = new_person("carol")
+    cats.join(carol)
+    dogs.join(carol)
+    alice = own_gateway.client("alice")
+    in_cats = alice.join(cats)
+    alice.join(dogs)
+    chat = ClientChat(alice, carol)
+    cats.write_dm(carol, in_cats.me, "in cats")
+    look(cats)
+    assert wait_for(chat.texts, 14)
+    cats.ban(in_cats.me)
+    assert wait_for(lambda: any("You were banned" in t for t in in_cats.texts()), 5)
+    chat.say("Hello")
+    assert wait_for(lambda: sent(dogs)) == [("Hello", carol["key"])]
 
 
 def test_an_answer_goes_to_the_room_where_they_wrote(room, river, carol, shared_gateway):

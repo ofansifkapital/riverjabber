@@ -17,7 +17,7 @@ from slixmpp.exceptions import XMPPError
 from .archive import Archive
 from .commands import (
     InviteAccept, InviteCreate, RoomCreate, RoomCreatePrivate, RoomList)
-from .people import RiverContacts, RiverParticipant, contact_id, picker_spelling
+from .people import RiverContacts, RiverParticipant, contact_id, picker_spelling, stored
 from .riverctl import RiverError, command, riverctl
 from .settings import (
     CHECK_TIMEOUT, DIRECT_MESSAGES, INITIAL_MESSAGES, QUOTE_LENGTH, RECONNECT_DELAY, SEND_TIMEOUT)
@@ -126,7 +126,7 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         self._session.rooms.get(self.legacy_id).extra_attributes[name] = value
 
     def recall(self, name, default=None):
-        return self._session.rooms.get(self.legacy_id).extra_attributes.get(name, default)
+        return stored(self._session.rooms.get(self.legacy_id), name, default)
 
     async def settings_since(self):
         """After which message, at least, the owner has not changed the room's settings."""
@@ -152,7 +152,7 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
     @property
     def banned(self):
         # A new invitation gives the user a new id.
-        return self.extra_attributes.get("banned") == self.extra_attributes["me"]["member_id"]
+        return stored(self, "banned") == self.extra_attributes["me"]["member_id"]
 
     async def banned_at(self, members):
         """When the user was banned, or None if not, or if only missing for being quiet."""
@@ -266,9 +266,9 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
                     return token  # probably there
                 raise problem
             for message in [m for t in threads for m in t["messages"]]:
-                # riverctl knows the text of what it sent only if it saw that succeed.
+                # riverctl knows the text of what it sent once it saw that succeed.
                 if message["purge_token"] == token or token is None and (
-                        message["body"] == SENT_UNCONFIRMED
+                        message["body"] in (text, SENT_UNCONFIRMED)
                         and message["timestamp_unix"] >= started):
                     return message["purge_token"]
             raise problem

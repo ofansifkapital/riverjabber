@@ -1,6 +1,6 @@
 """Slidge's message archive, read in the order in which messages arrived."""
 
-from datetime import timedelta
+from datetime import UTC, timedelta
 
 from slidge.db.models import ArchivedMessage
 from slidge.room.archive import MessageArchive
@@ -88,12 +88,14 @@ class Archive(MessageArchive):
                 ArchivedMessage.room_id == self.room.id)) or 0
 
     def gone(self, listed, authors):
-        """Messages by `authors` that should be listed, but are not.
+        """Messages that should be listed, but are not.
 
-        Something older by their author must be listed, or River dropped them for age,
-        and something newer by anyone, or the list may be older than they are. Both the
-        claimed times and the order of arrival must agree: a clock can be wrong, and
-        messages can arrive late. Returns [(message id, occupant id, position)].
+        `authors` is {occupant id: time of their oldest listed message}. Something older
+        by the author must be listed, or River dropped them for age, and something newer
+        by anyone, or the list may be older than they are. Both the claimed times and the
+        order of arrival must agree: a clock can be wrong, and messages can arrive late.
+        The archive gives a message from the future its time of arrival, but River drops
+        by the claimed time. Returns [(message id, occupant id, position)].
         """
         message = ArchivedMessage
         here = message.room_id == self.room.id
@@ -110,8 +112,9 @@ class Archive(MessageArchive):
                     continue
                 # What the user sent from here has the time when sending it was done.
                 written = m.timestamp - timedelta(seconds=SEND_TIMEOUT if m.origin_id else 0)
-                older = any(position < m.id and when < written and author == m.occupant_id
-                            for position, when, author in known)
+                older = authors[m.occupant_id] < written.replace(tzinfo=UTC) and any(
+                    position < m.id and when < written and author == m.occupant_id
+                    for position, when, author in known)
                 newer = any(position > m.id and when > m.timestamp
                             for position, when, _ in known)
                 if older and newer:
