@@ -39,9 +39,9 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Using each River identity in one place is the user's job too**: the web UI or one
   XMPP client. Another device gets its own identity.
 - **Separate identities are not anonymity.** They share one Freenet node.
-  Accepted: the user has qubes.
+  Accepted.
 - **A separate process, not a Prosody module**, so each restarts on its own.
-- **Slidge does the XMPP work.** Doing it ourselves needed far more code.
+- **Slidge does the XMPP work.** Our own needed more code.
 - **Get a room's real key from `riverctl room list`.** River keys are
   case-sensitive, but XMPP addresses are lowercased.
 
@@ -62,8 +62,9 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Clients catch up by arrival, not by time.** River can deliver an old message
   late (tested). Slidge would skip it if the client already had a newer one, so we
   read its archive in another order.
-- **A stream can miss a message while it starts**, and show it minutes later
-  (source). So look once with `message list`, a few seconds after the start.
+- **A stream can hold a message back for minutes**, when it starts (source) or
+  when much happens at once (tested). So look again a few seconds
+  after the start, and 2 seconds after the last activity.
 - **Show `<encrypted>` until the key to a message arrives**, then the text.
 - **After each message and edit, check that River has it**, and show an error if
   not. riverctl reports success even for a message River dropped (tested). Never
@@ -85,7 +86,7 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **A stream that stops must not lose or repeat messages.** Kill the old
   `riverctl` before starting another, replay by id, and skip a line that keeps
   failing. Log the exit status and stderr.
-- **Pass `--` before message text**, so a leading dash is not read as an option.
+- **Pass `--` before message text**, which can start with a dash.
 
 ### People
 
