@@ -1,9 +1,8 @@
 # Handoff
 
-Written on commit: 92bcc49
+Written on commit: 520ae83
 Date: 2026-12-23
-Branches, for the user to merge in this order: `claude/account-folders`, then
-`claude/times-and-edits`, which is built on it
+Branch for the user to merge: `claude/shared-invitations`
 
 ## What we are doing
 
@@ -15,10 +14,7 @@ short, step 5 goes first.
 
 ## Questions for the user
 
-- An invitation holds the new member's key, so two accounts that use the same one
-  become the same River person (tested). The README now warns about it. Should the
-  gateway also refuse a used invitation? It would have to remember them, about ten
-  lines. A test marked as a known bug waits for this. Suggested: yes.
+None, apart from step 1 below.
 
 ## Next steps, in order
 
