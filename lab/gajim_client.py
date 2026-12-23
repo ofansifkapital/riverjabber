@@ -78,6 +78,16 @@ def join(room):
     app().window.add_group_chat("lab", JID.from_string(room), select=True)
 
 
+def chat(address):
+    from nbxmpp.protocol import JID
+    app().window.add_chat("lab", JID.from_string(address), "contact", select=True)
+
+
+def show_room(room):
+    from nbxmpp.protocol import JID
+    app().window.add_group_chat("lab", JID.from_string(room), select=True)
+
+
 def shown():
     """The texts of each message on screen, the sender and time included."""
     return [texts(row) for row in rows()]

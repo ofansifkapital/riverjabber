@@ -81,33 +81,46 @@ class Archive(MessageArchive):
         return message["reply"].strip_fallback_content() if "reply" in message \
             else message["body"]
 
-    def gone(self, listed, oldest):
-        """Messages that are not listed, but newer than the oldest one of their author.
+    def newest_position(self):
+        """The place of the newest message in the order of arrival."""
+        with self.new_session() as orm:
+            return orm.scalar(select(func.max(ArchivedMessage.id)).where(
+                ArchivedMessage.room_id == self.room.id)) or 0
 
-        Something listed must also have reached us after them, or the list may be older
-        than they are. Its time would not tell: anyone can claim any.
-        `oldest` is {occupant id: time}. Returns [(message id, occupant id, time)].
+    def gone(self, listed, authors):
+        """Messages that should be listed, but are not.
+
+        `authors` is {occupant id: time of their oldest listed message}. Something older
+        by the author must be listed, or River dropped them for age, and something newer
+        by anyone, or the list may be older than they are. Both the claimed times and the
+        order of arrival must agree: a clock can be wrong, and messages can arrive late.
+        The archive gives a message from the future its time of arrival, but River drops
+        by the claimed time. Returns [(message id, occupant id, position)].
         """
-        if not oldest:
-            return []
         message = ArchivedMessage
         here = message.room_id == self.room.id
         with self.new_session() as orm:
-            newest = orm.scalar(select(func.max(message.id)).where(
-                here, message.legacy_id.in_(listed))) or 0
-            recent = (here, message.timestamp > min(oldest.values()), message.id < newest)
+            known = orm.execute(select(message.id, message.timestamp, message.occupant_id)
+                                .where(here, message.legacy_id.in_(listed))).all()
+            if not known:
+                return []
+            recent = here, message.timestamp > min(when for _, when, _ in known)
             found = []
-            for m in orm.scalars(select(message).where(*recent, message.legacy_id.is_not(None))):
-                if m.legacy_id in listed or m.occupant_id not in oldest:
+            for m in orm.scalars(select(message).where(
+                    *recent, message.legacy_id.is_not(None), message.occupant_id.in_(authors))):
+                if m.legacy_id in listed:
                     continue
                 # What the user sent from here has the time when sending it was done.
-                delay = timedelta(seconds=SEND_TIMEOUT if m.origin_id else 0)
-                when = m.timestamp.replace(tzinfo=UTC)
-                if when - delay > oldest[m.occupant_id]:
-                    found.append((m.legacy_id, m.occupant_id, when))
+                written = m.timestamp - timedelta(seconds=SEND_TIMEOUT if m.origin_id else 0)
+                older = authors[m.occupant_id] < written.replace(tzinfo=UTC) and any(
+                    position < m.id and when < written and author == m.occupant_id
+                    for position, when, author in known)
+                newer = any(position > m.id and when > m.timestamp
+                            for position, when, _ in known)
+                if older and newer:
+                    found.append((m.legacy_id, m.occupant_id, m.id))
             deletions = found and list(orm.scalars(select(message.payload).where(
-                message.room_id == self.room.id, message.timestamp > min(oldest.values()),
-                message.payload.contains("urn:xmpp:message-retract:1"))))
+                *recent, message.payload.contains("urn:xmpp:message-retract:1"))))
             return [f for f in found if not any(f'"{f[0]}"' in d for d in deletions)]
 
     def is_deleted(self, message_id):

@@ -59,10 +59,23 @@
 (defun lab-say (gateway text)
   (jabber-send-message (lab-jc) gateway nil text "chat"))
 
-(defun lab-buffer (room) (jabber-muc-create-buffer (lab-jc) room))
+;; Everything below takes a person's address too. Those have a dot.
+(defun lab-person-p (address) (string-search "." (jabber-jid-username address)))
 
-(defun lab-send (room text)
-  (with-current-buffer (lab-buffer room) (jabber-muc-send (lab-jc) text)))
+(defun lab-buffer (address)
+  (if (lab-person-p address)
+      (jabber-chat-create-buffer (lab-jc) address)
+    (jabber-muc-create-buffer (lab-jc) address)))
+
+(defun lab-send (address text)
+  (with-current-buffer (lab-buffer address)
+    (if (lab-person-p address)
+        (jabber-chat-send (lab-jc) text)
+      (jabber-muc-send (lab-jc) text)))
+  nil)
+
+(defun lab-disconnect () (jabber-disconnect-one (lab-jc)) nil)
+(defun lab-connect () (jabber-connect-all) nil)
 
 (defun lab-correct (room text)
   "Change my last message in ROOM to TEXT."
@@ -142,6 +155,13 @@
          "SELECT count(*) FROM message
           WHERE account = ? AND peer = ? AND body = ? AND resource LIKE ?"
          (list lab-account room text nick))))
+
+(defun lab-direct (person text)
+  "Count the messages in the chat history with PERSON that say exactly TEXT."
+  (caar (sqlite-select
+         (jabber-db-ensure-open)
+         "SELECT count(*) FROM message WHERE account = ? AND peer = ? AND body = ?"
+         (list lab-account person text))))
 
 (defun lab-stored-like (room text)
   "Count messages that contain TEXT in the chat history of ROOM."

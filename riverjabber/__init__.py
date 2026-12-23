@@ -2,9 +2,10 @@
 
 import asyncio
 import logging
+import shlex
+import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
 
 from slidge import BaseGateway, BaseSession, global_config
 from slidge.room import LegacyBookmarks, LegacyRoom, RoomType
@@ -16,13 +17,16 @@ from slixmpp.exceptions import XMPPError
 from .archive import Archive
 from .commands import (
     InviteAccept, InviteCreate, RoomCreate, RoomCreatePrivate, RoomList)
-from .people import RiverContacts, RiverParticipant, contact_id, picker_spelling
+from .people import RiverContacts, RiverParticipant, contact_id, picker_spelling, stored
 from .riverctl import RiverError, command, riverctl
 from .settings import (
-    CHECK_TIMEOUT, INITIAL_MESSAGES, QUOTE_LENGTH, RECONNECT_DELAY, SEND_TIMEOUT)
+    CHECK_TIMEOUT, DIRECT_MESSAGES, INITIAL_MESSAGES, QUOTE_LENGTH, RECONNECT_DELAY, SEND_TIMEOUT)
 from .stream import follow
 
 log = logging.getLogger(__name__)
+
+# riverctl's text for a direct message that it sent, but not successfully or not here.
+SENT_UNCONFIRMED = "<sent: ciphertext only>"
 
 global_config.MAM_MAX_DAYS = 0  # keep the archive forever
 
@@ -122,20 +126,19 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         self._session.rooms.get(self.legacy_id).extra_attributes[name] = value
 
     def recall(self, name, default=None):
-        return self._session.rooms.get(self.legacy_id).extra_attributes.get(name, default)
+        return stored(self._session.rooms.get(self.legacy_id), name, default)
 
     async def settings_since(self):
-        """Since when, at least, the owner has not changed the room's settings."""
-        now = datetime.now(UTC)
+        """After which message, at least, the owner has not changed the room's settings."""
         config = await self._session.riverctl("debug", "config", "--", self.key)
         # Two devices of the owner can make different ones with the same version.
-        if self.recall("settings", [None])[0] != config:
-            self.remember("settings", [config, now.timestamp()])
+        if self.recall("configuration", [None])[0] != config:
+            self.remember("configuration", [config, self.archive.newest_position()])
         return self.settings_known_since
 
     @property
     def settings_known_since(self):
-        return datetime.fromtimestamp(self.recall("settings", [None, 0])[1], UTC)
+        return self.recall("configuration", [None, 0])[1]
 
     @property
     def unconfirmed(self):
@@ -149,7 +152,7 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
     @property
     def banned(self):
         # A new invitation gives the user a new id.
-        return self.extra_attributes.get("banned") == self.extra_attributes["me"]["member_id"]
+        return stored(self, "banned") == self.extra_attributes["me"]["member_id"]
 
     async def banned_at(self, members):
         """When the user was banned, or None if not, or if only missing for being quiet."""
@@ -184,11 +187,11 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
                 person.leave()
 
     @asynccontextmanager
-    async def sending(self):
+    async def sending(self, seconds=SEND_TIMEOUT):
         """Do one thing at a time in a room, but let nothing block it forever."""
         async with self._session.room_lock(self.legacy_id):
             try:
-                async with asyncio.timeout(SEND_TIMEOUT):
+                async with asyncio.timeout(seconds):
                     yield
             except TimeoutError:
                 raise XMPPError("remote-server-timeout", "River did not answer in time.")
@@ -229,6 +232,46 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
             if "Target message not found" not in error.reason:
                 raise
         return await self.message("send", (reply.fallback or "") + text)
+
+    async def direct_messages(self, *options):
+        """River's direct messages to and from the user, grouped by the other person."""
+        return await self._session.riverctl(
+            "dm", "list", "--limit", str(DIRECT_MESSAGES), *options, "--", self.key)
+
+    async def send_direct(self, key, text):
+        """Write to one member, and return the id of the message.
+
+        Only an error if River does not have it: the user would send it again, and
+        nothing shows them what arrived.
+        """
+        async with self.sending(SEND_TIMEOUT + 2 * CHECK_TIMEOUT):
+            started, token = int(time.time()), None
+            try:
+                async with asyncio.timeout(SEND_TIMEOUT):
+                    answer = await self._session.riverctl(
+                        "dm", "send", "--", self.key, key, text)
+                token = answer["purge_token"]
+                problem = XMPPError("item-not-found", "River lost this message. Send it again.")
+            except TimeoutError:
+                problem = XMPPError(
+                    "remote-server-timeout", "River did not answer in time. This message may "
+                    "still arrive, so ask before you send it again.")
+            except RiverError as error:
+                problem = error
+            try:
+                async with asyncio.timeout(CHECK_TIMEOUT):
+                    threads = await self.direct_messages("--with", key)
+            except (RiverError, TimeoutError):
+                if token:
+                    return token  # probably there
+                raise problem
+            for message in [m for t in threads for m in t["messages"]]:
+                # riverctl knows the text of what it sent once it saw that succeed.
+                if message["purge_token"] == token or token is None and (
+                        message["body"] in (text, SENT_UNCONFIRMED)
+                        and message["timestamp_unix"] >= started):
+                    return message["purge_token"]
+            raise problem
 
     async def is_in_river(self, message_id):
         """riverctl also reports success for a message that River does not have."""
@@ -316,10 +359,12 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
             if await self._session.rooms.find(self.legacy_id):
                 leave = "room", "leave", "--", self.key
                 if self.is_me(self.key):
-                    raise RiverError(
+                    line = shlex.join(command(self._session.user_jid.bare, *leave))
+                    raise XMPPError(
+                        "not-allowed",
                         "You own this room. Leaving it would delete the only copy of its "
-                        "owner key, so riverjabber does not do that.",
-                        command(self._session.user_jid.bare, *leave))
+                        "owner key, so riverjabber does not do that. To do it anyway, run:\n"
+                        + line)
                 await self._session.riverctl(*leave)
             self.stop_listening()
 

@@ -13,8 +13,8 @@ The architecture:
 * Status
 
 riverjabber works for joining rooms, seeing who is there, writing, reading,
-editing, deleting, replying and reacting, in public and private rooms, but it is
-not finished: direct messages do not work yet.
+editing, deleting, replying and reacting, in public and private rooms, and for
+direct messages.  It is still young: it was tested with jabber.el and Gajim only.
 
 *If you still have riverjabber from July 2026, do not upgrade yet:* your
 client could store old River messages a second time.  Your River keys from
@@ -99,6 +99,21 @@ The members of a private room share a secret, which encrypts the messages:
   banned person cannot write any more, but can still read new messages.
 - River does not change the secret on a schedule.  It changes when the list of
   members changes, or when the owner clicks "Rotate" in the room's settings.
+
+** Direct messages
+
+To write to one person, start a chat with their address, which your client shows
+in the room's list of people.  New messages for you arrive within about ten
+seconds.
+
+- Both of you must be in the same River room.  River drops people from a room's
+  list when they have been quiet for long; then you cannot write to them.
+- River cannot edit a direct message or react to it, and =riverctl= cannot delete
+  one that you sent.  If you try, you get an error, and the other person sees no
+  change, even if your client shows one.
+- River keeps the newest 100 messages in each direction, and usually 300 for the
+  whole room.  For longer talks, make a private room for two.
+- An invitation to a room arrives as text, with the command to accept it.
 
 * Commands
 

@@ -300,6 +300,7 @@ class Lab:
         self.check_reactions(room_key, room, from_bob, alice, in_river)
         self.check_replies(room_key, room, alice, bob, f"dave.{author}", in_river)
         self.check_deletions(room_key, room, in_river)
+        self.check_direct_messages(room_key, room, bob)
 
         self.receive(room_key, room, "Deleted meanwhile")
         time.sleep(3)  # the gateway looks at what River has after 2 seconds
@@ -396,6 +397,91 @@ class Lab:
                  in_river("Coffee, says jabber.el")[0]["message_id"], "Water, says River")
         everywhere("Water, says River", bob, "Coffee, says jabber.el", alice)
         step("reply: from River, to yours")
+
+    def check_direct_messages(self, room_key, room, bob):
+        keys = {m["member_id"]: m["verifying_key"]
+                for m in self.bob("member", "list", room_key)}
+        chat = f"{bob.rpartition('.')[2]}.{room_key}@{GATEWAY}".lower()
+        me = {i["nickname"]: keys[i["member_id"]] for who in ("alice", "dave")
+              for i in self.bob("identity", "whoami",
+                                who=f".local/share/riverjabber/{who}@localhost")}
+
+        def direct(name, text, before=()):
+            return self.bob("dm", "send", "--", room_key, me[name], text,
+                            before=before)["purge_token"]
+
+        def in_river(text):
+            return [m for t in self.bob("dm", "list", "--limit", "200", room_key)
+                    for m in t["messages"] if m["body"] == text]
+
+        def shown(text):
+            return self.emacs("lab-shown", chat, text) == "1" \
+                and self.emacs("lab-stored-like", chat, text) == "1"
+
+        direct("alice", "Psst, alice")
+        self.wait_for("bob's direct message did not arrive", lambda: shown("Psst, alice"), 25)
+        self.emacs("lab-send", chat, "Yes, bob?")
+        self.wait_for("alice's direct message did not reach bob",
+                      lambda: len(in_river("Yes, bob?")) == 1)
+        self.emacs("lab-reply", chat, "Psst, alice", "What is it?")
+        self.wait_for("alice's reply did not reach bob, with a quote", lambda: len(
+            in_river("> Psst, alice\nWhat is it?")) == 1)
+        self.emacs("lab-correct", chat, "Never mind")
+        self.wait_for("jabber.el does not say that River cannot edit", lambda: self.emacs(
+            "lab-shown", chat, "River cannot edit direct messages") == "1")
+        step("direct messages: both ways in jabber.el, with quotes; no edits")
+
+        self.emacs("lab-disconnect")
+        self.wait_for("jabber.el did not disconnect",
+                      lambda: self.emacs("lab-connected-p") != "t")
+        token = direct("alice", "While you were away", before=("faketime", "-f", "-1d"))
+        self.wait_for("the gateway did not pass on a direct message",
+                      lambda: self.has_shown(token), 25)
+        self.emacs("lab-connect")
+        self.wait_for("Prosody did not keep a direct message",
+                      lambda: shown("While you were away"), 25)
+        [sent] = in_river("While you were away")
+        if self.emacs("lab-time", chat, sent["body"]) != str(sent["timestamp_unix"]):
+            raise Failed("a direct message that waited in Prosody has the wrong time")
+        self.join(room)
+        step("direct messages: one from while you were away, with its own time")
+
+        # Prosody gives a direct message only to the client with the highest priority,
+        # and that would be dave's jabber.el.
+        self.emacs("lab-use", "dave")
+        self.emacs("lab-disconnect")
+        self.wait_for("dave's jabber.el did not disconnect",
+                      lambda: self.emacs("lab-connected-p") != "t")
+        self.emacs("lab-use", "alice")
+        direct("dave", "Psst, dave")
+        self.gajim("chat", chat)
+        self.wait_for("bob's direct message did not reach Gajim",
+                      lambda: self.gajim_shows("Psst, dave") == 1, 25)
+        self.gajim("send", "Yes, says Gajim")
+        self.wait_for("Gajim's direct message did not reach bob",
+                      lambda: len(in_river("Yes, says Gajim")) == 1)
+        self.gajim("reply", "Psst, dave", "What, says Gajim")
+        self.wait_for("Gajim's reply did not reach bob, with a quote", lambda: len(
+            in_river("> Psst, dave\nWhat, says Gajim")) == 1)
+        time.sleep(12)  # the next look would show an unwanted second copy
+        in_gajim = [texts[-1] for texts in self.gajim("shown")].count("Psst, dave")
+        self.gajim("show_room", room)
+        # A reply quotes the first one, so count whole messages.
+        for text in ("Psst, alice", "While you were away"):
+            if self.emacs("lab-direct", chat, text) != "1":
+                raise Failed(f"{text!r} is not there exactly once")
+        if in_gajim != 1:
+            raise Failed("bob's direct message is not in Gajim exactly once")
+        step("direct messages: both ways in Gajim, and each only once")
+
+    def has_shown(self, token):
+        """Whether the gateway passed on this direct message."""
+        rooms = sqlite3.connect(self.home / "slidge/slidge.sqlite", timeout=5)
+        try:
+            return rooms.execute("SELECT 1 FROM contact WHERE extra_attributes LIKE ?",
+                                 (f"%{token}%",)).fetchone()
+        finally:
+            rooms.close()
 
     def check_deletions(self, room_key, room, in_river):
         def gone(text):
