@@ -285,6 +285,7 @@ class ClientRoom:
         self.inside = False
         self.archive_read_up_to = None
         self.edits_seen = {}
+        self.deletions_seen = []
 
     @property
     def me(self):
@@ -383,6 +384,7 @@ class ClientRoom:
         if archive_id and any(m["id"] == archive_id for m in self.messages):
             return
         if retracted is not None:
+            self.deletions_seen.append(retracted.get("id"))
             self.messages = [m for m in self.messages if m["person"] != person
                              or m["id"] != retracted.get("id")]
         elif replaced is not None:
@@ -442,13 +444,13 @@ class ClientRoom:
                   f"<replace xmlns='{NS['correct']}' id='{message['stanza']}'/>")
 
     def moderate(self, message):
-        """Delete a message the way jabber.el does."""
-        self.client.ask(
+        """Delete a message the way jabber.el does, and return the room's answer."""
+        return self.client.ask(
             self.address, f"<moderate xmlns='urn:xmpp:message-moderate:1' id='{message['id']}'>"
             f"<retract xmlns='{NS['retract']}'/></moderate>", "set")
 
     def delete(self, message):
-        """Delete a message the way most other clients do."""
+        """Delete a message the way Gajim and most other clients do."""
         self.post(f"<retract xmlns='{NS['retract']}' id='{message['id']}'/>"
                   "<body>/me retracted a previous message</body>")
 

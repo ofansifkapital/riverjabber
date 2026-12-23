@@ -3,11 +3,9 @@
 import asyncio
 import json
 import logging
-import re
 from collections import defaultdict
 from datetime import UTC, datetime
 from subprocess import PIPE
-from textwrap import indent
 
 from slidge.util.util import remove_emoji_variation_selector_16 as bare
 
@@ -16,7 +14,7 @@ from .settings import INITIAL_MESSAGES, LOOK_INTERVAL, QUIET_DELAY, RECONNECT_DE
 
 log = logging.getLogger(__name__)
 
-EVENTS = "messages,reactions,members,nicknames"
+EVENTS = "messages,reactions,deletes,members,nicknames"
 UNREADABLE = "<encrypted>"  # riverctl's text for a message it has no key for, yet
 
 
@@ -99,7 +97,29 @@ async def look_at_messages(session, room_id):
         messages = await room.newest_messages()
         for message in messages:
             deliver_listed(session, room_id, message)
+        for event in await missed_deletions(session.rooms.get(room_id), messages):
+            deliver(session, room_id, json.dumps(event))
         show_reactions(session.rooms.get(room_id), messages)
+
+
+async def missed_deletions(room, messages):
+    """The messages that River listed the last time and that are deleted now.
+
+    River also drops the oldest messages, and those of people who were banned.
+    """
+    now = {m["message_id"]: m["author_verifying_key"] for m in messages}
+    before = room.extra_attributes.get("listed", {})
+    if now == before:
+        return []
+    ids = list(before)
+    oldest_left = next((n for n, i in enumerate(ids) if i in now), len(ids))
+    gone = [i for i in ids[oldest_left:] if i not in now]
+    # Ask only now: someone could have been banned just before.
+    members = {m["verifying_key"]: m for m in await room.members()} if gone else {}
+    room.extra_attributes["listed"] = now
+    return [{"type": "delete", "message_id": i, "author": author["member_id"],
+             "nickname": author["nickname"], "author_verifying_key": before[i]}
+            for i in gone if (author := members.get(before[i]))]
 
 
 def deliver_listed(session, room_id, message):
@@ -134,6 +154,11 @@ def show(room, event):
     if kind == "reaction":
         return  # the next look shows it; this event can be old, or lack a key
 
+    if kind == "delete":
+        room.hide(message_id, room.person(
+            event["author"], event["nickname"], event["author_verifying_key"]))
+        return
+
     if not event["content"]:
         return  # XMPP has no empty messages, so Slidge would not remember it
 
@@ -147,16 +172,14 @@ def show(room, event):
         return  # keep the text we have
     person = room.person(event["author"], event["nickname"], event["author_verifying_key"])
     text = event["content"]
-    if event["reply_to"]:
-        quote = indent(event["reply_to"]["preview"], "> ", lambda line: True)
-        text = f"{quote}\n\n{text}"
+    reply_to = room.quote(event["reply_to"] and event["reply_to"]["message_id"])
     if known:
-        person.correct(message_id, text)
+        person.correct(message_id, text, reply_to=reply_to)
     elif text == "joined the room":
         room.get_system_participant().send_text(
             f"{person.nickname}: {text}", message_id, when=time_of(event))
     else:
-        person.send_text(text, message_id, when=time_of(event))
+        person.send_text(text, message_id, when=time_of(event), reply_to=reply_to)
 
 
 def is_shown(room, event):
@@ -167,11 +190,7 @@ def is_shown(room, event):
         del echoes[:echoes.index(content) + 1]  # riverctl can skip some
         if echoes:
             return True  # and a newer edit, which is still to come
-    shown = [room.archive.newest_text(message_id)]
-    if event["type"] == "message":
-        # A replay, not a new edit. Its quote changes when the original does.
-        shown.append(re.sub(r"\A(> .*\n)+\n", "", shown[0]))
-    return content.strip() in [text.strip() for text in shown]
+    return content.strip() == room.archive.newest_text(message_id).strip()
 
 
 def show_reactions(room, messages):

@@ -88,6 +88,41 @@ def send(text):
     app().window.activate_action("win.send-message", None)
 
 
+def message(text):
+    """The message on screen that says TEXT, from Gajim's archive."""
+    [row] = [row for row in rows() if texts(row)[-1] == text]
+    return app().storage.archive.get_message_with_pk(row.pk)
+
+
+def reply(text, answer):
+    app().window.activate_action("win.reply", GLib.Variant("u", message(text).pk))
+    send(answer)
+
+
+def edit(text, new_text):
+    app().window.activate_action("win.edit-message", GLib.Variant("u", message(text).pk))
+    app().window.get_chat_stack().get_message_input().get_buffer().set_text("")
+    send(new_text)
+
+
+def delete(text):
+    """Choose "Retract…" in the menu of a message. Then `confirm` it."""
+    from gajim.gtk import menus
+    contact = app().window.get_chat_stack().get_chat_control().contact
+    menu = menus._get_retract_param(contact, message(text))
+    app().window.activate_action("win.retract-message", menu.to_variant())
+
+
+def confirm():
+    """Press "Retract" in the window that asks. False if it is not there yet."""
+    for window in Gtk.Window.list_toplevels():
+        for part in everything_in(window):
+            if isinstance(part, Gtk.Button) and texts(part) == ["Retract"]:
+                part.emit("clicked")
+                return True
+    return False
+
+
 def picture(path):
     window = app().window
     snapshot = Gtk.Snapshot()

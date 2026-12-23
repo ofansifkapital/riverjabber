@@ -28,3 +28,4 @@ CHECK_TIMEOUT = 5
 
 # Seconds before a stream that stopped starts again.
 RECONNECT_DELAY = 3
+QUOTE_LENGTH = 50  # as in riverctl

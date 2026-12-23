@@ -298,9 +298,15 @@ class Lab:
         self.check_gajim(room, from_bob, bob, f"dave.{author}", in_river)
         self.check_edits(room, from_alice, in_river)
         self.check_reactions(room_key, room, from_bob, alice, in_river)
+        self.check_replies(room_key, room, alice, bob, f"dave.{author}", in_river)
+        self.check_deletions(room_key, room, in_river)
 
+        self.receive(room_key, room, "Deleted meanwhile")
+        time.sleep(3)  # the gateway looks at what River has after 2 seconds
         self.emacs("lab-leave", room)
         self.stop("gateway")
+        self.bob("message", "delete", room_key,
+                 in_river("Deleted meanwhile")[0]["message_id"])
         self.bob("message", "unreact", room_key, in_river(from_bob)[0]["message_id"], "❤️",
                  who="carol")
         edited = "Hello from bob, edited ✓"
@@ -312,6 +318,9 @@ class Lab:
         self.wait_for("an edit made meanwhile did not arrive",
                       lambda: self.emacs("lab-shown", room, edited) == "1")
         step("edit: one made while the gateway was off arrives too")
+        self.wait_for("a deletion made meanwhile did not arrive",
+                      lambda: self.emacs("lab-shown", room, "Deleted meanwhile") == "0")
+        step("deletion: one made while the gateway was off arrives too")
         self.wait_for_reactions(room, edited, f"{alice} 👍")
         step("reactions: one taken back while the gateway was off goes away too")
 
@@ -354,6 +363,91 @@ class Lab:
         if counts != [1, 1, 1]:
             raise Failed(f"Gajim: expected each message once, but found {counts}")
         step("Gajim: dave reads and writes, each message once")
+
+    def check_replies(self, room_key, room, alice, bob, dave, in_river):
+        def linked(answer, original):
+            """Whether River has ANSWER once, as a reply to ORIGINAL."""
+            found = in_river(answer)
+            return len(found) == 1 and found[0]["reply_to"] and (
+                found[0]["reply_to"]["message_id"] == in_river(original)[0]["message_id"])
+
+        def everywhere(answer, author, original, original_author):
+            self.wait_for(f"{answer!r} is not a reply in River",
+                          lambda: linked(answer, original))
+            quoted = f"> {original_author}:\n> {original}\n{answer}"
+            self.wait_for(f"{answer!r} does not quote {original!r} in jabber.el", lambda:
+                          self.emacs("lab-stored", room, quoted, author) == "1")
+            # Gajim shows a real reply as a box with the original, without "> ".
+            self.wait_for(f"{answer!r} is not a reply to {original!r} in Gajim", lambda:
+                          self.gajim_shows(author, original_author, original, answer) == 1)
+
+        question = "Tea or coffee? ✓"
+        self.receive(room_key, room, question)
+        self.wait_for("the question did not reach Gajim",
+                      lambda: self.gajim_shows(bob, question))
+        self.gajim("reply", question, "Tea, says Gajim")
+        everywhere("Tea, says Gajim", dave, question, bob)
+        step("reply: from Gajim")
+        self.emacs("lab-reply", room, "Tea, says Gajim", "Coffee, says jabber.el")
+        everywhere("Coffee, says jabber.el", alice, "Tea, says Gajim", dave)
+        step("reply: from jabber.el, to another reply")
+        self.bob("message", "reply", room_key,
+                 in_river("Coffee, says jabber.el")[0]["message_id"], "Water, says River")
+        everywhere("Water, says River", bob, "Coffee, says jabber.el", alice)
+        step("reply: from River, to yours")
+
+    def check_deletions(self, room_key, room, in_river):
+        def gone(text):
+            self.wait_for(f"River still has {text!r}", lambda: not in_river(text))
+            self.wait_for(f"jabber.el still shows {text!r}", lambda: (
+                self.emacs("lab-shown", room, text), self.emacs("lab-deleted", room, text)
+            ) == ("0", "1"))
+            self.wait_for(f"Gajim still shows {text!r}", lambda: not self.gajim_shows(text))
+
+        def shown(text):
+            self.wait_for(f"{text!r} did not arrive", lambda: self.emacs(
+                "lab-shown", room, text) == "1" and self.gajim_shows(text) == 1)
+
+        self.gajim("send", "Oops, says Gajim")
+        self.emacs("lab-send", room, "Oops, says jabber.el")
+        self.bob("message", "send", room_key, "Oops, says River")
+        for text in ("Oops, says Gajim", "Oops, says jabber.el", "Oops, says River"):
+            shown(text)
+
+        self.emacs("lab-delete", room, "Oops, says River")  # not hers
+        time.sleep(4)
+        if not in_river("Oops, says River"):
+            raise Failed("alice deleted bob's message in River")
+        shown("Oops, says River")
+        step("deletion: refused for someone else's message")
+
+        self.gajim("delete", "Oops, says Gajim")
+        self.wait_for("Gajim does not ask", lambda: self.gajim("confirm"))
+        gone("Oops, says Gajim")
+        step("deletion: from Gajim")
+        self.emacs("lab-delete", room, "Oops, says jabber.el")
+        gone("Oops, says jabber.el")
+        step("deletion: from jabber.el")
+        self.bob("message", "delete", room_key, in_river("Oops, says River")[0]["message_id"])
+        gone("Oops, says River")
+        step("deletion: from River")
+
+        self.gajim("send", "Edit me, Gajim")
+        self.bob("message", "send", room_key, "Edit me, River")
+        shown("Edit me, Gajim")
+        shown("Edit me, River")
+        self.gajim("edit", "Edit me, Gajim", "Edited by Gajim")
+        self.bob("message", "edit", room_key, in_river("Edit me, River")[0]["message_id"],
+                 "Edited by River")
+        shown("Edited by Gajim")
+        shown("Edited by River")
+        self.bob("message", "delete", room_key,
+                 in_river("Edited by River")[0]["message_id"])
+        self.gajim("delete", "Edited by Gajim")
+        self.wait_for("Gajim does not ask", lambda: self.gajim("confirm"))
+        gone("Edited by River")
+        gone("Edited by Gajim")
+        step("deletion: of edited messages")
 
     def check_bans(self, room_key, room):
         def ban(who):

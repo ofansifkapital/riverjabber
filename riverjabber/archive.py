@@ -3,6 +3,7 @@
 from slidge.db.models import ArchivedMessage
 from slidge.room.archive import MessageArchive
 from slidge.util.util import remove_emoji_variation_selector_16 as bare
+from slixmpp import Message
 from slixmpp.exceptions import XMPPError
 from sqlalchemy import or_, select
 
@@ -50,21 +51,39 @@ class Archive(MessageArchive):
                 yield from orm.scalars(
                     query.order_by(message.id.desc() if flip else message.id))
 
-    def newest_text(self, message_id):
-        """What a River message says after its last edit, or None if we do not have it."""
+    def versions(self, message_id):
+        """A River message and then its edits, as XMPP. Empty if we do not have it."""
         message = ArchivedMessage
         here = select(message).where(message.room_id == self.room.id)
         with self.new_session() as orm:
             original = orm.scalar(here.where(message.legacy_id == message_id))
             if original is None:
-                return None
+                return []
             # Slidge names an edit after either id of the message.
             names = [f"--{i}" for i in (original.legacy_id, original.origin_id) if i]
-            edit = orm.scalar(
+            edits = orm.scalars(
                 here.where(message.stanza_id.startswith("--slidge--correct--"),
                            or_(*(message.stanza_id.endswith(n, autoescape=True) for n in names)))
-                .order_by(message.id.desc()).limit(1))
-            return (edit or original).body
+                .order_by(message.id))
+            # Slidge adds the parts as bare XML. Read again, or "fallbacks" stays empty.
+            return [Message(xml=m.stanza().xml) for m in (original, *edits)]
+
+    def newest_text(self, message_id):
+        """What a message says now, without the quote of a reply. None if unknown."""
+        versions = self.versions(message_id)
+        if not versions:
+            return None
+        message = versions[-1]
+        return message["reply"].strip_fallback_content() if "reply" in message \
+            else message["body"]
+
+    def is_deleted(self, message_id):
+        message = ArchivedMessage
+        with self.new_session() as orm:
+            return orm.scalar(select(message.id).where(
+                message.room_id == self.room.id,
+                message.payload.contains("urn:xmpp:message-retract:1"),
+                message.payload.contains(f'"{message_id}"')).limit(1)) is not None
 
     def reactions(self, message_ids=None, occupant_id=None):
         """The reactions we last sent, as {message id: {occupant id: emojis}}."""

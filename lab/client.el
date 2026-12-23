@@ -71,6 +71,34 @@
       (jabber-correct-last-message)))
   nil)
 
+(defun lab-reply (room text answer)
+  "Reply with ANSWER to the message with TEXT in ROOM."
+  (with-current-buffer (lab-buffer room)
+    (goto-char (point-min))
+    (search-forward text)
+    (jabber-chat-reply)
+    (goto-char (point-max))
+    (insert answer)
+    (jabber-chat-buffer-send))
+  nil)
+
+(defun lab-delete (room text)
+  "Delete the message with TEXT in ROOM."
+  (with-current-buffer (lab-buffer room)
+    (goto-char (point-min))
+    (search-forward text)
+    (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "")))
+      (jabber-moderation-retract)))
+  nil)
+
+(defun lab-deleted (room text)
+  "Count messages with TEXT that jabber.el keeps in its history as deleted."
+  (caar (sqlite-select
+         (jabber-db-ensure-open)
+         "SELECT count(*) FROM message
+          WHERE account = ? AND peer = ? AND body = ? AND retracted = 1"
+         (list lab-account room text))))
+
 ;; What jabber.el stores, and also what it shows after a restart.
 (defun lab-react (room text reaction)
   "Add my REACTION to the message with TEXT in ROOM, or take it back."

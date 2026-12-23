@@ -395,6 +395,10 @@ def main():
     if trouble in ("refuse", "keep refusing"):
         fail("The room refused it")
 
+    if command in ("message reply", "message edit", "message delete") \
+            and not words[1].lstrip("-").isdigit():
+        fail("Invalid message ID (expected integer): invalid digit found in string")
+
     if command == "message stream":
         kinds = options.get("--events", "messages,reactions,deletes").split(",")
         stream(room, int(options.get("--initial-messages", 0)),
@@ -418,6 +422,9 @@ def main():
         if trouble == "lose":
             return success(message_id="123")  # River does this in a busy, full room
         reply_to = words[1] if command == "message reply" else None
+        if reply_to and reply_to not in room.state().messages:
+            fail("Target message not found in recent messages. "
+                 "Cannot reply to expired messages via CLI.")
         message_id = room.write(me, words[-1], reply_to=reply_to)
         if trouble == "fail but land":
             fail("Timed out waiting for the node")
@@ -425,8 +432,6 @@ def main():
             time.sleep(0.4)
         success(message_id=message_id)
     elif command == "message edit":
-        if not words[1].lstrip("-").isdigit():
-            fail("Invalid message ID (expected integer): invalid digit found in string")
         room.do("edit", message_id=words[1], author=me["key"], content=words[2])
         success(action="edit")
     elif command == "message delete":
