@@ -20,12 +20,17 @@ def test_room_links_work_whatever_address_the_gateway_has(alice, river):
 
 
 @not_built
-def test_room_create_and_room_create_private_make_such_a_room(alice, shared_gateway):
+def test_room_create_makes_a_public_room(alice, shared_gateway):
     alice.command("room-create Dog walkers")
-    alice.command("room-create-private Birthday plans")
-    public, private = map(shared_gateway.river_room, ("Dog walkers", "Birthday plans"))
-    assert public and not public.private
-    assert private and private.private
+    room = shared_gateway.river_room("Dog walkers")
+    assert room and not room.private
+
+
+@not_built
+def test_room_create_private_points_to_the_web_app_instead(alice, shared_gateway):
+    answer = alice.command("room-create-private Birthday plans")
+    assert "web app" in answer
+    assert not shared_gateway.river_room("Birthday plans")
 
 
 @not_built
