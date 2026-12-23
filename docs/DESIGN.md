@@ -64,8 +64,9 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Clients catch up by arrival, not by time.** River can deliver an old message
   late (tested). Slidge would skip it if the client already had a newer one, so we
   read its archive in another order.
-- **A stream can miss a message while it starts**, and show it minutes later (read
-  in the source). So look once with `message list`, a few seconds after the start.
+- **A stream can miss a message while it starts**, and show it minutes later
+  (source). So look once with `message list`, a few seconds after the start.
+- **Show `<encrypted>` until the key to a message arrives**, then the text.
 - **Undo an edit that failed** by sending the old text again, because jabber.el
   does not. Check in River after each edit: riverctl also reports success for a
   message River does not have (tested).
@@ -134,7 +135,6 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Names follow riverctl, with dashes for spaces**: `room-list`, `room-create`,
   `invite-accept`, `dm-invite`. Slidge reads only the first word as the command.
 - **`room-create-private` makes no room.** It points to the web app, and says why.
-  Everything after `room-create` is the room's name.
 - **If a step fails, show the exact riverctl command** to run by hand, including
   the account's folder.
 
@@ -148,17 +148,15 @@ each XMPP account, and Slidge's database in `slidge/`.
   runs the real chain: a private Prosody, a separate jabber.el and the gateway,
   with throwaway River identities. It never touches the user's accounts or history.
 - **The fake is not evidence.** How River behaves is checked on the
-  real chain.
+  real chain, and replies from both jabber.el and Profanity.
 - **Large tests use a local-only Freenet node**, small ones the real network.
-- **Check replies in rooms and DMs on the real chain**, from jabber.el and
-  Profanity.
 - **The lab's setup script lives in the repository**; its keys and data do not.
 
 ### Rooms
 
-- **Own private rooms in River's web app, not in riverjabber.** Only that changes
-  the room's secret after a ban. After a riverctl ban, the person could still
-  read new messages (tested).
+- **Own private rooms in River's web app, not in riverjabber.** After a riverctl
+  ban, the person can still read new messages (tested).
+- **If the user is banned, say so once and stop listening.**
 - **Our history keeps a banned person's messages.** River deletes them.
 - **Closing a chat never leaves the River room**; only `leave-group` does.
 - **Everyone has their real role.** River's owner is the owner; everyone else is an
@@ -173,5 +171,5 @@ each XMPP account, and Slidge's database in `slidge/`.
 
 ## Wanted later
 
-Deputies and bans, mentions, and avatars through the XMPP standard. River has no
-profile pictures, attachments or typing notices yet.
+Bans as the owner's deputy, mentions, and avatars through the XMPP standard.
+River has no profile pictures, attachments or typing notices yet.
