@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections import defaultdict
 from contextlib import asynccontextmanager
 
 from slidge import BaseGateway, BaseSession, global_config
@@ -236,6 +237,7 @@ class RiverSession(BaseSession[RiverContacts, RiverRooms]):
         super().__init__(user)
         self.reactions = {}  # the user's own, by room and message
         self.echoes = {}  # see expected_echoes
+        self.room_locks = defaultdict(asyncio.Lock)
 
     async def riverctl(self, *arguments):
         return await riverctl(self.user_jid.bare, *arguments)
@@ -247,8 +249,11 @@ class RiverSession(BaseSession[RiverContacts, RiverRooms]):
                 for room in await self.riverctl("room", "list") if room["owner_key"] in me]
 
     def room_lock(self, room_id):
-        """Keeps River's echo of a message waiting until we know the message's id."""
-        return self.lock(("river", room_id))
+        """Keeps River's echo of a message waiting until we know the message's id.
+
+        Not Slidge's own lock: that one breaks if someone who waits for it is cancelled.
+        """
+        return self.room_locks[room_id]
 
     async def login(self):
         while True:

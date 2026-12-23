@@ -2,7 +2,11 @@ import os
 import re
 import signal
 import threading
+import time
 
+import pytest
+
+from .fake_riverctl import new_person
 from .stand_in import wait_for
 
 
@@ -115,3 +119,54 @@ def test_a_message_sent_just_as_the_gateway_connects_does_not_get_stuck(alice, r
     assert wait_for(lambda: "stuck_at_start" not in river.trouble_path.read_text())
     river.write(river.owner, "hello")
     room.message("hello", 6)
+
+
+@pytest.fixture
+def busy_moment(room, river):
+    """The next change in River arrives, but the one after it gets stuck."""
+    time.sleep(4)  # until the gateway has looked for what its new stream missed
+    river.make_trouble(stuck_after_next=True)
+    river.write(river.owner, "one")
+    room.message("one")
+
+
+def test_a_message_does_not_get_stuck_when_much_happens_at_once(busy_moment, room, river):
+    river.write(river.carol, "two")
+    room.message("two", 5)
+    room.settle()
+    assert room.texts() == ["one", "two"]
+
+
+def test_an_edit_does_not_get_stuck_when_much_happens_at_once(busy_moment, room, river):
+    river.do("edit", message_id=room.message("one")["id"], author=river.owner["key"],
+             content="ONE")
+    room.message("ONE", 5)
+
+
+def test_a_new_member_does_not_get_stuck_when_much_happens_at_once(busy_moment, room, river):
+    dave = new_person("dave")
+    river.do("join", person=dave)
+    assert wait_for(lambda: f"dave.{dave['id']}" in room.update().people, 5)
+
+
+def test_messages_arrive_even_if_the_stream_goes_silent(room, river, shared_gateway):
+    [stream] = shared_gateway.streams(river)
+    os.kill(stream, signal.SIGSTOP)
+    for text in ("one", "two"):
+        river.write(river.owner, text)
+        room.message(text, 13)
+    assert room.texts() == ["one", "two"]
+
+
+def test_your_message_is_sent_once_even_if_the_stream_stops_meanwhile(
+        room, river, shared_gateway):
+    river.make_trouble(send="very slow")
+    before = len(room.client.inbox)
+    room.post("<body>hello</body>")
+    time.sleep(3)  # now the gateway also wants to look for missed messages
+    os.kill(shared_gateway.streams(river)[0], signal.SIGKILL)
+    assert wait_for(lambda: room.in_river("hello"))
+    river.write(river.owner, "hi")
+    room.message("hi", 10)
+    assert room.texts() == ["hello", "hi"]
+    assert not [e for e in room.client.inbox[before:] if e.get("type") == "error"]

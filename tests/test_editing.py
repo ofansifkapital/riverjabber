@@ -64,7 +64,7 @@ def test_your_quick_edits_do_not_come_back(room):
 def test_quick_edits_do_not_come_back_when_the_gateway_looks_for_missed_ones(room, river):
     message = room.say("zero")
     room.settle()
-    river.make_trouble(late_echo=4)  # the gateway looks after 3 seconds
+    river.make_trouble(late_echo=4)  # the gateway looks after 2 seconds
     for text in ("one", "two", "three"):
         room.edit(message, text)
     assert wait_for(lambda: room.in_river("three"))
@@ -175,3 +175,13 @@ def test_your_reply_arrives_in_river_as_a_reply(room, river):
     assert wait_for(lambda: len(river.state().messages) == 5)
     reply = list(river.state().messages.values())[-1]
     assert (reply["content"], reply["reply_to"]) == ("Tea", number)
+
+
+def test_an_edit_to_nothing_changes_nothing(room, river):
+    message_id = river.write(river.owner, "hello")
+    room.message("hello")
+    river.do("edit", message_id=message_id, author=river.owner["key"], content="")
+    room.settle()
+    time.sleep(3)  # the gateway looks after 2 seconds
+    assert not room.edits_seen
+    assert room.texts() == ["hello"]

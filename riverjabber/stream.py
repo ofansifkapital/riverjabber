@@ -9,7 +9,7 @@ from subprocess import PIPE
 from textwrap import indent
 
 from .riverctl import command, parse
-from .settings import CATCH_UP_DELAYS, INITIAL_MESSAGES, RECONNECT_DELAY
+from .settings import INITIAL_MESSAGES, LOOK_INTERVAL, QUIET_DELAY, RECONNECT_DELAY
 
 log = logging.getLogger(__name__)
 
@@ -38,14 +38,17 @@ async def read_stream(session, room_id, key):
         *command(session.user_jid.bare, "message", "stream", "--subscribe", "--events", EVENTS,
                  "--initial-messages", str(INITIAL_MESSAGES), "--", key),
         stdout=PIPE, limit=2**24)  # room for very long messages
-    catching_up = asyncio.create_task(catch_up(session, room_id))
+    activity = asyncio.Event()
+    activity.set()  # the stream misses what happens while it starts
+    looking = asyncio.create_task(look_for_missed(session, room_id, activity))
     try:
         async for line in process.stdout:
             async with session.room_lock(room_id):
                 deliver(session, room_id, line)
+            activity.set()
         log.warning("riverctl stopped with status %s, room %s", await process.wait(), key)
     finally:
-        catching_up.cancel()
+        looking.cancel()
         if process.returncode is None:
             process.kill()
 
@@ -66,21 +69,32 @@ async def look_at_people(session, room_id):
             session.rooms.get(room_id).stop_after_ban()
 
 
-async def catch_up(session, room_id):
-    """Look for what happened while riverctl was subscribing to the room.
+async def look_for_missed(session, room_id, activity):
+    """Look for changes that riverctl's stream missed, after each burst and regularly.
 
-    Its stream shows that only with the next change in the room, or after 5 minutes.
+    It misses a change while it subscribes, or while it reads the room for an earlier
+    one. If several come at once, it can even go silent without stopping.
     """
-    for delay in CATCH_UP_DELAYS:
-        await asyncio.sleep(delay)
-        room = session.rooms.get(room_id)
+    while True:
         try:
-            async with room.sending():
-                for message in await room.newest_messages():
-                    deliver_listed(session, room_id, message)
-            await look_at_people(session, room_id)
-        except Exception:
-            log.exception("Cannot look for missed changes in room %s", room.key)
+            await asyncio.wait_for(activity.wait(), LOOK_INTERVAL)
+            while True:
+                activity.clear()
+                await asyncio.wait_for(activity.wait(), QUIET_DELAY)
+        except TimeoutError:
+            pass
+        for look in (look_at_people, look_at_messages):  # a ban must show first
+            try:
+                await look(session, room_id)
+            except Exception:
+                log.exception("Cannot look for missed changes in room %s", room_id)
+
+
+async def look_at_messages(session, room_id):
+    room = session.rooms.get(room_id)
+    async with room.sending():
+        for message in await room.newest_messages():
+            deliver_listed(session, room_id, message)
 
 
 def deliver_listed(session, room_id, message):
@@ -95,7 +109,7 @@ def deliver(session, room_id, line):
         # A room object does not notice who enters later, so get a new one.
         show(session.rooms.get(room_id), parse(line))
     except Exception:
-        # The next start of the stream tries this message again.
+        # The next look tries this message again.
         log.exception("Skipped an event: %s", line)
 
 
@@ -116,6 +130,9 @@ def show(room, event):
     if kind == "reaction":
         room.person(*author).react(message_id, event["reactions"])
         return
+
+    if not event["content"]:
+        return  # XMPP has no empty messages, so Slidge would not remember it
 
     first_text = room.first_text(message_id)
     known = first_text is not None

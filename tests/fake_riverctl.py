@@ -284,6 +284,9 @@ def stream(room, initial, kinds, subscribe):
             stuck = False
             # An echo usually comes just after the send.
             time.sleep(room.take_trouble("late_echo") or 0.1)
+            # riverctl misses what changes while it reads the room for an earlier change.
+            if room.take_trouble("stuck_after_next"):
+                fresh, stuck = fresh[:1], True
             for change in fresh:
                 for line in state.apply(change):
                     show(line)
@@ -399,6 +402,8 @@ def main():
             time.sleep(60)
         if trouble == "slow":
             time.sleep(0.5)
+        if trouble == "very slow":
+            time.sleep(4)
         if any(ban["banned_user_id"] == me["id"] and ban["enforcement"] == "enforcing"
                for ban in room.state().bans):
             fail("You are banned from this room, so the room would drop this message.")

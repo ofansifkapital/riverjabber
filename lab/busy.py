@@ -154,7 +154,7 @@ class BusyLab(Lab):
         self.stop("gateway")
         self.start_gateway()
         starting = self.enter(room_key, room, starting=True)
-        time.sleep(5)  # the gateway looks for missed messages after 3 seconds
+        time.sleep(5)  # the gateway looks for missed messages after 2 seconds
         self.check_history(room_key, room)
         step("gateway restart: still every message once, in order")
 

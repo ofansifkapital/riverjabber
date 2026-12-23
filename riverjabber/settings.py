@@ -14,9 +14,11 @@ RIVERCTL_PATH = os.environ.get(
 # How far back to look for missed messages. Rooms usually keep only 100.
 INITIAL_MESSAGES = 2000
 
-# Seconds to wait, twice, before looking for messages a new stream missed.
-# riverctl gives up if it cannot subscribe within 30 seconds.
-CATCH_UP_DELAYS = (3, 40)
+# Seconds without activity in a room before looking for changes its stream missed.
+QUIET_DELAY = 2
+
+# Seconds between looks while its stream says nothing at all.
+LOOK_INTERVAL = 10
 
 # How long, in seconds, a stuck send may hold up its room.
 SEND_TIMEOUT = 15

@@ -1,3 +1,5 @@
+import os
+import signal
 import subprocess
 import time
 from datetime import UTC, datetime, timedelta
@@ -148,3 +150,15 @@ def test_being_dropped_for_being_quiet_is_not_a_ban(own_gateway, gateway_is):
     river.write(river.owner, "Still quiet")
     room.message("Still quiet")
     assert room.texts() == ["Quiet here", "Still quiet"]
+
+
+def test_after_a_ban_you_see_nothing_newer_even_if_the_stream_was_silent(own_gateway):
+    river = own_gateway.new_river_room()
+    room = own_gateway.client("alice").join(river)
+    room.settle()
+    [stream] = own_gateway.streams(river)
+    os.kill(stream, signal.SIGSTOP)
+    river.ban(room.me, at=time.time() - 60)
+    river.write(river.owner, "Alice is gone")
+    room.message(BANNED, 13)
+    assert room.texts() == [BANNED]
