@@ -38,7 +38,7 @@ Slidge's database in `slidge/`.
   Another device gets its own identity.
 - **Separate identities are not anonymity**: they share one Freenet node.
 - **A separate process, not a Prosody module**, so each restarts alone.
-- **Slidge does the XMPP work.** Our own needed more code.
+- **Slidge does the XMPP work**: less code.
 - **Get a room's real key from `riverctl room list`.** River keys are
   case-sensitive, XMPP addresses lowercase.
 
@@ -46,7 +46,7 @@ Slidge's database in `slidge/`.
 
 - **River's message id is the id everywhere.** Edits, reactions, replies and
   deletions must all name the right message.
-- **Sending holds a lock for that room.** The stream reader waits until
+- **Sending holds a room lock.** The stream reader waits until
   `message send` has returned its id. River's echo can arrive before or after
   that (tested). A known id is our echo, so skip it.
 - **One lock per room, with a timeout**, so a stuck send cannot block it.
@@ -87,7 +87,7 @@ Slidge's database in `slidge/`.
 - **A stream that stops must not lose or repeat messages.** Kill the old
   `riverctl` before starting another, replay by id, and skip a line that keeps
   failing.
-- **Pass `--` before message text**, which can start with a dash.
+- **Pass `--` before message text**: it can start with a dash.
 
 ### People
 
@@ -157,7 +157,7 @@ Slidge's database in `slidge/`.
 ### Rooms
 
 - **Own private rooms in River's web app.** There, a ban changes the secret, even
-  with it closed; in riverctl's rooms, a banned person still reads new messages
+  if closed; in riverctl's rooms, a banned person still reads new messages
   (tested).
 - **If the user is banned, say so once and stop listening.** Accepted: no notice
   if only their inviter was banned, while the gateway was off.
@@ -170,7 +170,7 @@ Slidge's database in `slidge/`.
   which are not stored.
 - **Replies use the XMPP standard, XEP-0461**, in both directions, through
   Slidge and `riverctl message reply`. If River lost the original, send the
-  quote as text, unless it was deleted.
+  quote as text, unless it was deleted. If deleted later, the quote stays.
 
 ## Wanted later
 
