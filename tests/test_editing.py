@@ -1,6 +1,6 @@
 import pytest
 
-from .stand_in import known_bug, not_built, wait_for
+from .stand_in import not_built, wait_for
 
 
 def test_someones_edit_changes_the_original_message(room, river):
@@ -21,6 +21,7 @@ def test_your_edit_changes_the_right_message(room):
     assert not room.in_river("one") and room.in_river("two")
     room.settle()
     assert room.texts() == ["ONE", "two"]
+    assert list(room.edits_seen.values()) == ["ONE"]
 
 
 def test_your_edit_changes_the_right_message_even_if_river_was_quicker(room, river):
@@ -41,13 +42,33 @@ def test_you_can_correct_a_message_that_is_still_being_sent(room, river):
     room.edit({"stanza": number}, "hello")
     assert wait_for(lambda: room.in_river("hello"))
     assert not room.in_river("helo")
-
-
-@known_bug
-def test_an_edit_river_refuses_is_not_shown_as_done(room, river):
-    message = room.say("one")
     room.settle()
+    assert list(room.edits_seen.values()) == ["hello"]
     river.make_trouble(edit="refuse")
+    room.edit({"stanza": number}, "HELLO")
+    assert wait_for(lambda: len(room.update().edits_seen) == 2)
+    assert room.texts() == ["hello"]
+
+
+def test_your_quick_edits_do_not_come_back(room):
+    message = room.say("zero")
+    for text in ("one", "two", "three "):
+        room.edit(message, text)
+    assert wait_for(lambda: room.in_river("three"))
+    room.settle()
+    assert list(room.edits_seen.values()) == ["one", "two", "three "]
+
+
+@pytest.mark.parametrize("why", ["refused", "gone"])
+def test_an_edit_river_refuses_is_not_shown_as_done(room, river, why):
+    message = room.say("zero")
+    room.edit(message, "one")
+    assert wait_for(lambda: room.in_river("one"))
+    room.settle()
+    if why == "refused":
+        river.make_trouble(edit="refuse")
+    else:  # riverctl reports success, but nothing changes
+        river.do("prune", message_id=room.message("one")["id"])
     before = len(room.client.inbox)
     room.edit(message, "ONE")
     assert wait_for(lambda: [e for e in room.client.inbox[before:] if e.get("type") == "error"])
@@ -77,6 +98,49 @@ def test_someones_reply_quotes_the_original(room, river):
     number = river.write(river.owner, "Tea or coffee?")
     river.write(river.carol, "Tea", reply_to=number)
     room.message("> Tea or coffee?\n\nTea")
+
+
+def test_the_last_edit_wins_even_if_the_check_of_the_one_before_failed(room, river):
+    message = room.say("zero")
+    room.settle()
+    river.make_trouble(list="refuse")
+    room.edit(message, "one")
+    room.edit(message, "two")
+    assert wait_for(lambda: room.in_river("two"))
+    room.settle()
+    assert room.texts() == ["two"]
+
+
+def test_your_edit_wins_over_an_earlier_one_from_another_river_client(room, river):
+    message = room.say("zero")
+    room.settle()
+    river.do("edit", message_id=message["id"], author=room.me["key"], content="from the web")
+    room.edit(message, "from here")
+    assert wait_for(lambda: room.in_river("from here"))
+    room.settle()
+    assert room.texts() == ["from here"]
+
+
+def test_someone_can_remove_a_quote_they_typed(room, river):
+    number = river.write(river.owner, "> wrong\n\nI agree")
+    room.message("> wrong\n\nI agree")
+    river.do("edit", message_id=number, author=river.owner["key"], content="I agree")
+    room.message("I agree")
+
+
+def test_an_edited_reply_keeps_its_quote_when_the_original_is_gone(own_gateway):
+    river = own_gateway.new_river_room()
+    room = own_gateway.client("alice").join(river)
+    question = river.write(river.owner, "Tea or coffee?\nOr water?")
+    answer = river.write(river.owner, "Te", reply_to=question)
+    river.do("edit", message_id=answer, author=river.owner["key"], content="Tea")
+    quoted = "> Tea or coffee?\n> Or water?\n\nTea"
+    room.message(quoted)
+    river.do("prune", message_id=question)
+    own_gateway.restart()
+    room.enter()
+    room.settle()
+    assert room.texts()[1:] == [quoted]
 
 
 @not_built

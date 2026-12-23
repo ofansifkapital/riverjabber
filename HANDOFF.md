@@ -1,46 +1,49 @@
 # Handoff
 
-Written on commit: 2348237
+Written on commit: 92bcc49
 Date: 2026-12-23
-Branch: `claude/slidge-port`, for the user to merge; then start a new one
+Branches, for the user to merge in this order: `claude/account-folders`, then
+`claude/times-and-edits`, which is built on it
 
 ## What we are doing
 
-The port to Slidge 0.6.0 is finished and reviewed. Now come the remaining bugs
-and features; `pytest -rx` lists them. The user wants every step below done in
-one day, is there to answer, and accepts that DMs take longer if they must.
-Never skip tests or reviews for speed. If time is short, step 7 goes first.
+The remaining bugs and features after the port to Slidge 0.6.0; `pytest -rx`
+lists them. Accounts, times, late messages and edits are finished and reviewed.
+Only the last small fix to edits was not reviewed again. The user accepts that
+DMs take longer if they must. Never skip tests or reviews for speed. If time is
+short, step 5 goes first.
+
+## Questions for the user
+
+- An invitation holds the new member's key, so two accounts that use the same one
+  become the same River person (tested). The README now warns about it. Should the
+  gateway also refuse a used invitation? It would have to remember them, about ten
+  lines. A test marked as a known bug waits for this. Suggested: yes.
 
 ## Next steps, in order
 
 1. **Decide with the user, before any code:** how DMs work, and how to build an
    address from a River key. They belong together. Write it into DESIGN.md. Now
    every address is a room (`localpart_to_legacy_id`).
-2. One `riverctl` folder per XMPP account.
-3. Timestamps, the stuck first message and refused edits. With River's time, a
-   late message is lost if the client has already caught up past a newer one:
-   solve both together. `faketime` should be installed, to see if real River delivers
-   late messages. After a refused edit, send the old text again: jabber.el does
-   not undo it. Real riverctl reports success for an edit of an unknown message
-   (tested). Edits made while a stream is down never arrive (read in the source),
-   and your own edit arrives twice, with the same text (tested).
-4. Members as contacts, with real roles. Check that jabber.el copes when the room
+2. Members as contacts, with real roles. Check that jabber.el copes when the room
    changes the user's name; `lab/lab.py` expects `alice` until then. Renames are
    low priority.
-5. Reactions, standard replies and deletions. jabber.el deletes through
-   moderation (`on_moderate`).
-6. DMs. The tag `archive/dm-bridging` holds untested July work; its `dm send` and
+3. Reactions, standard replies and deletions. jabber.el deletes through
+   moderation (`on_moderate`). With standard replies, `is_shown` in `stream.py` no
+   longer has to recognise our own quotes.
+4. DMs. The tag `archive/dm-bridging` holds untested July work; its `dm send` and
    `dm list` wrappers are reusable.
-7. Profanity (installed) as a second client in the lab: join, send, receive, no
+5. Profanity (installed) as a second client in the lab: join, send, receive, no
    doubles.
 
-While fixing the main bugs, add checks for them to the lab. Update the list of
-missing features in README.org.
+Update the list of missing features in README.org.
 
 ## Small things seen
 
 - Typing notices get an error reply (tested).
-- Registering an account twice stops the gateway, a Slidge bug (from the review).
+- Registering an account twice stops the gateway, a Slidge bug (tested).
+- Renaming a member changes mentions of them in edited messages (read in the
+  source).
 
 ## Not tested yet
 
@@ -53,6 +56,6 @@ Private rooms, busy rooms, and whether the user's old River memberships exist.
 ~/.local/share/riverjabber-dev/slidge-0.6.0/bin/python lab/lab.py
 ```
 
-The tests are faster as four or five groups at once. Freenet does not survive a
-reboot: start it yourself, with the command `lab.py` prints. Old study:
-`git show ddfcb8a:docs/refresh-2026-12/`
+The tests are faster as five or six groups at once; do not run the lab at the same
+time. Freenet does not survive a reboot: start it yourself, with the command
+`lab.py` prints. Old study: `git show ddfcb8a:docs/refresh-2026-12/`

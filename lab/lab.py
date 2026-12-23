@@ -14,10 +14,12 @@ import os
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -126,6 +128,7 @@ class Lab:
         raise Failed(f"{problem} (waited {timeout} seconds)")
 
     def run(self, *command):
+        """Run a command and return its output."""
         done = subprocess.run(
             command, env=self.env, capture_output=True, text=True, timeout=20
         )
@@ -133,8 +136,9 @@ class Lab:
             raise Failed(f"{Path(command[0]).name}: {done.stderr.strip()}")
         return done.stdout
 
-    def bob(self, *arguments):
-        out = self.run(RIVERCTL, "-f", "json", "--config-dir", f"{self.home}/bob", *arguments)
+    def bob(self, *arguments, before=()):
+        out = self.run(*before, RIVERCTL, "-f", "json",
+                       "--config-dir", f"{self.home}/bob", *arguments)
         return json.loads(out)
 
     def emacs(self, function, *arguments):
@@ -234,12 +238,70 @@ class Lab:
             "lab-stored", room, from_dave, f"dave.{author}") == "1")
         step("two accounts: dave is another person in the same room")
 
+        self.check_edits(room, from_alice, in_river)
+
         self.emacs("lab-leave", room)
         self.stop("gateway")
+        edited = "Hello from bob, edited ✓"
+        self.bob("message", "edit", room_key, in_river(from_bob)[0]["message_id"], edited)
         self.start_gateway()
         self.join(room)
         self.receive(room_key, room, "Back again?")
         step("receive: still works after a gateway restart")
+        self.wait_for("an edit made meanwhile did not arrive",
+                      lambda: self.emacs("lab-shown", room, edited) == "1")
+        step("edit: one made while the gateway was off arrives too")
+
+        late_online, late = "Sent a while ago", "Sent long ago"
+        self.send_late(room_key, late_online, "-5m")
+        self.wait_for("a late message did not arrive",
+                      lambda: self.emacs("lab-shown", room, late_online) == "1")
+        self.check_time(room, late_online, in_river)
+
+        self.emacs("lab-leave", room)
+        self.join(room)  # now jabber.el has caught up to "Back again?"
+        time.sleep(1)
+        self.emacs("lab-leave", room)
+        self.send_late(room_key, late, "-10m")
+        self.wait_for("the gateway did not store a late message", lambda: self.archived(late))
+        self.join(room)
+        self.wait_for("a late message did not arrive",
+                      lambda: self.emacs("lab-shown", room, late) == "1")
+        self.check_time(room, late, in_river)
+        step("late: older messages still arrive, with River's time")
+
+    def send_late(self, room_key, text, when):
+        self.bob("message", "send", room_key, text, before=("faketime", "-f", when))
+
+    def check_time(self, room, text, in_river):
+        sent = datetime.fromisoformat(in_river(text)[0]["timestamp"])
+        if self.emacs("lab-time", room, text) != str(int(sent.timestamp())):
+            raise Failed(f"{text!r} has the wrong time")
+
+    def archived(self, text):
+        archive = sqlite3.connect(self.home / "slidge/slidge.sqlite", timeout=5)
+        try:
+            return archive.execute("SELECT 1 FROM mam WHERE body = ?", (text,)).fetchone()
+        finally:
+            archive.close()
+
+    def check_edits(self, room, original, in_river):
+        def shown(text):
+            return self.emacs("lab-shown", room, text) == "1" \
+                and self.emacs("lab-stored", room, text, "%") == "1"
+
+        self.emacs("lab-correct", room, "Edited ✓")
+        self.wait_for("alice's edit did not reach River", lambda: in_river("Edited ✓"))
+        if in_river(original):
+            raise Failed("alice's edit became a new message")
+        too_long = "long " * 400
+        self.emacs("lab-correct", room, too_long)
+        self.wait_for("River did not refuse an edit that is too long", lambda:
+                      "message too large" in (self.home / "gateway.log").read_text())
+        self.wait_for("a refused edit was not undone", lambda: shown("Edited ✓"))
+        if in_river(too_long):
+            raise Failed("River took an edit that is too long")
+        step("edit: reaches River; one that River refuses is undone")
 
     def accept_and_join(self, room_key, room):
         code = self.bob("invite", "create", room_key)["invitation_code"]

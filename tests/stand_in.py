@@ -283,6 +283,7 @@ class ClientRoom:
         self.read_up_to = 0
         self.inside = False
         self.archive_read_up_to = None
+        self.edits_seen = {}
 
     @property
     def me(self):
@@ -305,7 +306,7 @@ class ClientRoom:
         self.client.ask(self.address, f"<query xmlns='{NS['disco']}'/>")  # it has seen that
         self.update()
 
-    def catch_up(self):
+    def catch_up(self, page=100):
         """Ask for what came after the last archived message we were given.
 
         As in jabber.el, messages that came live do not count.
@@ -314,7 +315,7 @@ class ClientRoom:
         after = f"<after>{escape(last)}</after>" if last else ""
         answer = self.client.ask(
             self.address, f"<query xmlns='{NS['mam']}' queryid='q'>"
-            f"<set xmlns='{NS['rsm']}'><max>100</max>{after}</set></query>", "set")
+            f"<set xmlns='{NS['rsm']}'><max>{page}</max>{after}</set></query>", "set")
         if answer.get("type") != "result":
             raise Broken(ET.tostring(answer))
         self.update()
@@ -383,6 +384,7 @@ class ClientRoom:
             self.messages = [m for m in self.messages if m["person"] != person
                              or m["id"] != retracted.get("id")]
         elif replaced is not None:
+            self.edits_seen[server_id] = body
             for message in self.messages:
                 if message["stanza"] == replaced.get("id") and message["person"] == person:
                     message.update(text=body, edited=True)

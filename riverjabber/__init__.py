@@ -9,9 +9,10 @@ from slidge.contact import LegacyRoster
 from slidge.room import LegacyBookmarks, LegacyParticipant, LegacyRoom
 from slixmpp.exceptions import XMPPError
 
+from .archive import Archive
 from .commands import InviteAccept, RoomList
 from .riverctl import RiverError, riverctl
-from .settings import RECONNECT_DELAY, SEND_TIMEOUT
+from .settings import INITIAL_MESSAGES, RECONNECT_DELAY, SEND_TIMEOUT
 from .stream import follow
 
 log = logging.getLogger(__name__)
@@ -21,6 +22,10 @@ global_config.MAM_MAX_DAYS = 0  # keep the archive forever
 
 class RiverRoom(LegacyRoom[LegacyParticipant]):
     """A River room. Its id is the owner's key in lowercase, as in its address."""
+
+    def __init__(self, session, stored):
+        super().__init__(session, stored)
+        self.archive = Archive(stored, self.xmpp.store)
 
     @property
     def key(self):
@@ -69,17 +74,43 @@ class RiverRoom(LegacyRoom[LegacyParticipant]):
         """Run one of the `riverctl message` commands in this room."""
         return await self._session.riverctl("message", command, "--", self.key, *arguments)
 
+    async def newest_messages(self):
+        return await self._session.riverctl(
+            "message", "list", "--limit", str(INITIAL_MESSAGES), "--", self.key)
+
     async def on_message(self, message):
         links = [attachment.url for attachment in message.attachments]
         text = "\n".join([*links, message.body] if message.body else links)
+        if message.replace:
+            return await self.edit(message.replace, text)
         async with self.sending():
-            if message.replace:
-                message_id = self.river_id(message.replace)
-                await self.message("edit", message_id, text)
-                return None
             answer = await self.message("send", text)
         # Slidge stores the message under this id before the stream can go on.
         return answer["message_id"]
+
+    def expected_echoes(self, message_id):
+        """The user's edits of a message that River's stream has yet to repeat."""
+        return self._session.echoes.setdefault((self.legacy_id, message_id), [])
+
+    async def edit(self, message_id, text):
+        echoes = []
+        try:
+            async with self.sending():
+                message_id = self.river_id(message_id)
+                echoes = self.expected_echoes(message_id)
+                echoes.append(text)
+                await self.message("edit", message_id, text)
+                # riverctl also reports success if River does not have the message.
+                if not any(m["message_id"] == message_id
+                           for m in await self.newest_messages()):
+                    raise XMPPError("item-not-found", "River no longer has this message.")
+        except Exception:
+            if text in echoes:
+                echoes.remove(text)
+            # The client already shows the new text, and does not undo that by itself.
+            if old_text := self.archive.newest_text(message_id):
+                self.participants.get_user().correct(message_id, old_text)
+            raise
 
     async def on_react(self, message_id, emojis, thread=None):
         mine = self._session.reactions.setdefault((self.legacy_id, message_id), set())
@@ -131,6 +162,7 @@ class RiverSession(BaseSession[LegacyRoster, RiverRooms]):
     def __init__(self, user):
         super().__init__(user)
         self.reactions = {}  # the user's own, by room and message
+        self.echoes = {}  # see expected_echoes
 
     async def riverctl(self, *arguments):
         return await riverctl(self.user_jid.bare, *arguments)

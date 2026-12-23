@@ -3,7 +3,7 @@ import re
 import signal
 import threading
 
-from .stand_in import known_bug, wait_for
+from .stand_in import wait_for
 
 
 def test_if_the_stream_stops_it_resumes_without_losses_or_repeats(room, river, shared_gateway):
@@ -18,6 +18,25 @@ def test_if_the_stream_stops_it_resumes_without_losses_or_repeats(room, river, s
     river.write(river.owner, "after")
     room.message("after")
     assert room.texts() == ["before", "mine", "meanwhile", "after"]
+
+
+def test_an_edit_made_while_the_gateway_was_off_still_arrives(own_gateway):
+    river = own_gateway.new_river_room()
+    room = own_gateway.client("alice").join(river)
+    number = river.write(river.owner, "Dinner at 7")
+    river.write(river.owner, "Fine")
+    room.message("Fine")
+    own_gateway.stop()
+    river.do("edit", message_id=number, author=river.owner["key"], content="Dinner at 8")
+    own_gateway.start()
+    room.enter()
+    room.message("Dinner at 8")
+    room.settle()
+    own_gateway.restart()
+    room.enter()
+    room.settle()
+    assert room.texts() == ["Dinner at 8", "Fine"]
+    assert list(room.edits_seen.values()) == ["Dinner at 8"]
 
 
 def test_when_river_moves_its_rooms_to_a_new_address_messages_keep_coming(room, river):
@@ -90,7 +109,6 @@ def test_reentering_a_room_keeps_messages_coming_with_one_riverctl(room, river, 
     assert len(shared_gateway.streams(river)) == 1
 
 
-@known_bug
 def test_a_message_sent_just_as_the_gateway_connects_does_not_get_stuck(alice, river):
     river.make_trouble(stuck_at_start=True)
     room = alice.join(river)
