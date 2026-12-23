@@ -73,10 +73,11 @@ def step(text):
 
 
 class Lab:
-    def __init__(self, private=False):
+    def __init__(self, private=False, folder=None):
         self.private = private
+        self.riverctl = RIVERCTL
         # A short path: Emacs puts its socket here, and those have a length limit.
-        self.home = Path(tempfile.mkdtemp(prefix="rjlab-"))
+        self.home = Path(tempfile.mkdtemp(prefix="rjlab-", dir=folder))
         self.processes = {}
         self.client_port = free_port()
         self.gateway_port = free_port()
@@ -139,7 +140,7 @@ class Lab:
         return done.stdout
 
     def bob(self, *arguments, before=(), who="bob"):
-        out = self.run(*before, RIVERCTL, "-f", "json",
+        out = self.run(*before, self.riverctl, "-f", "json",
                        "--config-dir", f"{self.home}/{who}", *arguments)
         return json.loads(out)
 
@@ -442,13 +443,17 @@ def main():
 
     if not is_open(7509):
         sys.exit(START_FREENET)
+    run(Lab(options.private), options.keep)
+
+
+def run(lab, keep=False):
+    """Set up a lab, do its checks and clean up."""
     if not SLIDGE.exists():
         sys.exit(f"No Slidge next to {sys.executable}. Use a Slidge environment's Python.")
 
     # Closing the terminal sends SIGHUP.
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, lambda *_: sys.exit(1))
-    lab = Lab(options.private)
     passed = False
     try:
         try:
@@ -457,7 +462,7 @@ def main():
             passed = True
         except (Failed, subprocess.TimeoutExpired) as error:
             print(f"FAIL  {error}")
-        if options.keep:
+        if keep:
             input(f"emacsclient -s {lab.home}/emacs.sock -c\nPress Enter to stop. ")
     finally:
         # A second signal must not cut the clean-up short.

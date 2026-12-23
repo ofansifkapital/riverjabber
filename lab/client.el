@@ -45,6 +45,10 @@
 (defun lab-leave (room) (jabber-muc-leave (lab-jc) room) nil)
 (defun lab-joined (room) (jabber-muc-joined-p room (lab-jc)))
 
+(defun lab-people (room)
+  "The names of the people in ROOM."
+  (mapconcat #'car (cdr (assoc room jabber-muc-participants)) " "))
+
 ;; What jabber.el itself uses as our name, and to list the people in a room.
 (defun lab-nick (room) (jabber-muc-nickname room (lab-jc)))
 (defun lab-person (room nick)
