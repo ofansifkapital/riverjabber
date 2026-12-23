@@ -74,6 +74,12 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
             user.nickname = name
         return user
 
+    def member_id(self, occupant_id):
+        """The River id of someone, from what Slidge calls them in this room."""
+        if occupant_id == "slidge-user":
+            return self.extra_attributes["me"]["member_id"]
+        return occupant_id.partition(".")[0].upper()
+
     def affiliation_of(self, key):
         return "owner" if key == self.key else "member"
 
@@ -192,7 +198,8 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
                                 if m["message_id"] == message_id), None)
                 if message is None:
                     raise XMPPError("item-not-found", "River no longer has this message.")
-                mine = [e for e, ids in message["reactors"].items() if user.member_id in ids]
+                my_id = self.extra_attributes["me"]["member_id"]
+                mine = [e for e, ids in message["reactors"].items() if my_id in ids]
                 for emoji in mine:
                     if bare(emoji) not in emojis:
                         await self.message("unreact", message_id, emoji)
@@ -200,7 +207,8 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
                     await self.message("react", message_id, picker_spelling(emoji))
         except Exception:
             # The client already stored the new ones, and does not undo that by itself.
-            user.react(message_id, self.archive.reactions(message_id).get(user.occupant_id, ()))
+            sent = self.archive.reactions([message_id]).get(message_id, {})
+            user.react(message_id, sent.get(user.occupant_id, ()))
             raise
 
     async def on_leave(self):

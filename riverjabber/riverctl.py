@@ -31,7 +31,8 @@ def parse(line):
         if isinstance(value, list):
             return [clean(v) for v in value]
         if isinstance(value, dict):
-            return {clean(k): clean(v) for k, v in value.items()}
+            # Emojis are keys: a cleaned one could take the place of someone else's.
+            return {k: clean(v) for k, v in value.items() if clean(k) == k}
         return value
 
     return clean(json.loads(line))

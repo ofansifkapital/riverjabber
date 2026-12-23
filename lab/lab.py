@@ -452,6 +452,12 @@ class Lab:
         self.wait_for_reactions(room, text, now)
         step("reactions: one that River refuses is undone")
 
+        self.bob("member", "set-nickname", room_key, "caroline", who="carol")
+        self.wait_for_reactions(room, text, now.replace("carol.", "caroline."))
+        self.bob("member", "set-nickname", room_key, "carol", who="carol")
+        self.wait_for_reactions(room, text, now)
+        step("reactions: they follow a new nickname")
+
     def accept_and_join(self, room_key, room):
         code = self.bob("invite", "create", room_key)["invitation_code"]
         self.emacs("lab-say", GATEWAY, f"invite-accept {code}")

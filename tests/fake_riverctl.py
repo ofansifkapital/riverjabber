@@ -164,8 +164,10 @@ class State:
         author = self.known[message["author"]]
         if message["author"] not in self.members:
             author = {**author, "key": None, "nickname": None}
-        reactors = {emoji: [self.members[k]["id"] for k in keys if k in self.members]
-                    for emoji, keys in message["reactors"].items()}
+        # riverctl cannot read reactions without the key either.
+        reactors = {} if message["locked"] else {
+            emoji: [self.members[k]["id"] for k in keys if k in self.members]
+            for emoji, keys in message["reactors"].items()}
         line = {
             "author": author["id"], "author_verifying_key": author["key"],
             "message_id": message_id, "nickname": author["nickname"],

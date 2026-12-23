@@ -109,10 +109,11 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Send one update per person, holding all their emojis.** Use `reactors`; the
   event's `author` wrote the message.
 - **Compare River with Slidge's archive**, and send only changes.
-- **Your own come from `message list`**; the stream can repeat old ones.
-- **Undo one that River refuses**: jabber.el stores it at once.
-- **Compare emojis without the invisible variation selector, but send it.** Slidge
-  removes it; River and jabber.el do not.
+- **Take them from `message list`**, 2 seconds later: the stream can repeat old
+  ones.
+- **Undo refused ones, and move them to new nicknames**, for jabber.el.
+- **Compare emojis without the invisible variation selector, but send it.** Only
+  Slidge removes it.
 
 ### Direct messages
 

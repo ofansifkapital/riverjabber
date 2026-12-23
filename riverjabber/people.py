@@ -6,6 +6,7 @@ from slidge.contact import LegacyContact, LegacyRoster
 from slidge.room import LegacyParticipant
 from slixmpp.exceptions import XMPPError
 
+RECENT = 100  # as many messages as a River room usually keeps; older ones cannot change
 EXPOSES_ADDRESS = 100  # the status code that says a room shows everyone's address
 
 
@@ -27,12 +28,21 @@ def picker_spelling(emoji):
 
 
 class RiverParticipant(LegacyParticipant[LegacyContact]):
-    @property
-    def member_id(self):
-        """Their id in River, as `reactors` lists them."""
-        if self.is_user:
-            return self._room.extra_attributes["me"]["member_id"]
-        return self.contact.legacy_id.partition(".")[0].upper()
+    @LegacyParticipant.nickname.setter
+    def nickname(self, name):
+        """Take reactions along to a new nickname: jabber.el stores them under it."""
+        mine = []
+        # Someone in two rooms has one nickname, which can change back and forth.
+        if name != self.nickname and (
+                self.is_user or len(list(self.contact.participants)) == 1):
+            sent = self._room.archive.reactions(occupant_id=self.occupant_id)
+            mine = [(i, by[self.occupant_id]) for i, by in sent.items() if by[self.occupant_id]]
+            mine = mine[-RECENT:]
+        for message_id, _ in mine:
+            self.react(message_id)
+        LegacyParticipant.nickname.fset(self, name)
+        for message_id, emojis in mine:
+            self.react(message_id, emojis)
 
     def _send(self, stanza, *arguments, **details):
         """Give emojis back what Slidge removed: jabber.el compares them exactly."""

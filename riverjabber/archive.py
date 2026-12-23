@@ -66,11 +66,17 @@ class Archive(MessageArchive):
                 .order_by(message.id.desc()).limit(1))
             return (edit or original).body
 
-    def reactions(self, message_id):
-        """The reactions we last sent for a message, by the occupant id of who reacted."""
+    def reactions(self, message_ids=None, occupant_id=None):
+        """The reactions we last sent, as {message id: {occupant id: emojis}}."""
         message = ArchivedMessage
+        query = select(message.reaction_id, message.occupant_id, message.reaction_emojis).where(
+            message.room_id == self.room.id, message.reaction_id.is_not(None))
+        if message_ids is not None:
+            query = query.where(message.reaction_id.in_(message_ids))
+        if occupant_id is not None:
+            query = query.where(message.occupant_id == occupant_id)
+        sent = {}
         with self.new_session() as orm:
-            updates = orm.scalars(select(message).where(
-                message.room_id == self.room.id, message.reaction_id == message_id)
-                .order_by(message.id))
-            return {u.occupant_id: {bare(e) for e in u.reaction_emojis or ()} for u in updates}
+            for message_id, occupant, emojis in orm.execute(query.order_by(message.id)):
+                sent.setdefault(message_id, {})[occupant] = {bare(e) for e in emojis or ()}
+        return sent

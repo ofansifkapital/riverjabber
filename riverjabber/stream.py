@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+from collections import defaultdict
 from datetime import UTC, datetime
 from subprocess import PIPE
 from textwrap import indent
@@ -16,7 +17,6 @@ from .settings import INITIAL_MESSAGES, LOOK_INTERVAL, QUIET_DELAY, RECONNECT_DE
 log = logging.getLogger(__name__)
 
 EVENTS = "messages,reactions,members,nicknames"
-LISTED_REACTIONS = "listed reactions"  # our own kind of event, from `message list`
 UNREADABLE = "<encrypted>"  # riverctl's text for a message it has no key for, yet
 
 
@@ -96,16 +96,17 @@ async def look_for_missed(session, room_id, activity):
 async def look_at_messages(session, room_id):
     room = session.rooms.get(room_id)
     async with room.sending():
-        for message in await room.newest_messages():
+        messages = await room.newest_messages()
+        for message in messages:
             deliver_listed(session, room_id, message)
+        show_reactions(session.rooms.get(room_id), messages)
 
 
 def deliver_listed(session, room_id, message):
-    """Pass on a message from `message list`, and then its reactions."""
+    """Pass on a message from `message list`."""
     if not session.rooms.get(room_id).expected_echoes(message["message_id"]):
         deliver(session, room_id, json.dumps({"type": "message", **message}))
     # Otherwise the stream has yet to repeat the user's edits.
-    deliver(session, room_id, json.dumps({**message, "type": LISTED_REACTIONS}))
 
 
 def deliver(session, room_id, line):
@@ -130,9 +131,8 @@ def show(room, event):
         else:
             room.remove_person(event["member"], event["member_verifying_key"])
         return
-    if kind in ("reaction", LISTED_REACTIONS):
-        show_reactions(room, event)
-        return
+    if kind == "reaction":
+        return  # the next look shows it; this event can be old, or lack a key
 
     if not event["content"]:
         return  # XMPP has no empty messages, so Slidge would not remember it
@@ -174,18 +174,26 @@ def is_shown(room, event):
     return content.strip() in [text.strip() for text in shown]
 
 
-def show_reactions(room, event):
+def show_reactions(room, messages):
     """Send an update for everyone whose reactions are not what we last sent."""
-    message_id, reactors = event["message_id"], event["reactors"]
-    sent = room.archive.reactions(message_id)
-    if not (reactors or sent) or room.first_text(message_id) is None:
+    sent = room.archive.reactions([m["message_id"] for m in messages])
+    changes = []
+    for message in messages:
+        if message["content"] == UNREADABLE:
+            continue  # riverctl cannot read its reactions either
+        message_id, now = message["message_id"], defaultdict(set)
+        for emoji, member_ids in message["reactors"].items():
+            for member_id in member_ids if bare(emoji) else ():
+                now[member_id].add(bare(emoji))
+        before = {room.member_id(o): emojis for o, emojis in sent.get(message_id, {}).items()}
+        changes += [(message_id, member_id, now[member_id]) for member_id in {*now, *before}
+                    if now[member_id] != before.get(member_id, set())]
+    if not changes:
         return
-    for person in room.participants:
-        if person.is_user and event["type"] != LISTED_REACTIONS:
-            continue  # the stream may only now repeat an older change of the user's
-        now = {bare(e) for e, ids in reactors.items() if person.member_id in ids} - {""}
-        if now != sent.get(person.occupant_id, set()):
-            person.react(message_id, now)
+    people = {room.member_id(p.occupant_id): p for p in room.participants}
+    for message_id, member_id, emojis in changes:
+        if member_id in people and room.first_text(message_id) is not None:
+            people[member_id].react(message_id, emojis)
 
 
 def time_of(event):
