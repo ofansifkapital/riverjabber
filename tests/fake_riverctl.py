@@ -402,6 +402,8 @@ def main():
             time.sleep(60)
         if trouble == "slow":
             time.sleep(0.5)
+        if trouble == "very slow":
+            time.sleep(4)
         if any(ban["banned_user_id"] == me["id"] and ban["enforcement"] == "enforcing"
                for ban in room.state().bans):
             fail("You are banned from this room, so the room would drop this message.")

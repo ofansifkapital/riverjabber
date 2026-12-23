@@ -156,3 +156,17 @@ def test_messages_arrive_even_if_the_stream_goes_silent(room, river, shared_gate
         river.write(river.owner, text)
         room.message(text, 13)
     assert room.texts() == ["one", "two"]
+
+
+def test_your_message_is_sent_once_even_if_the_stream_stops_meanwhile(
+        room, river, shared_gateway):
+    river.make_trouble(send="very slow")
+    before = len(room.client.inbox)
+    room.post("<body>hello</body>")
+    time.sleep(3)  # now the gateway also wants to look for missed messages
+    os.kill(shared_gateway.streams(river)[0], signal.SIGKILL)
+    assert wait_for(lambda: room.in_river("hello"))
+    river.write(river.owner, "hi")
+    room.message("hi", 10)
+    assert room.texts() == ["hello", "hi"]
+    assert not [e for e in room.client.inbox[before:] if e.get("type") == "error"]
