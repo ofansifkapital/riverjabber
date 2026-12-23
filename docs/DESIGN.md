@@ -127,9 +127,9 @@ Slidge's database in `slidge/`.
 - **An invitation by DM shows as text**, with the riverctl command to accept it.
 - **Hide a DM that riverctl cannot decrypt**, and retry.
 - **Never purge a DM.**
-- **Accepted limits:** no edits (they get an error), reactions, deletions, or DMs
-  sent elsewhere. River refuses people who left or have no post-quantum key. It
-  keeps the newest 100 each way per pair, and 300 per room by default.
+- **Accepted limits:** no edits (an error, but jabber.el shows them), reactions, deletions, or DMs
+  sent elsewhere. River refuses people who left or lack a post-quantum key, and
+  keeps the newest 100 each way per pair, 300 per room by default.
 
 ### Commands
 

@@ -14,6 +14,9 @@ RIVERCTL_PATH = os.environ.get(
 # How far back to look for missed messages. Rooms usually keep only 100.
 INITIAL_MESSAGES = 2000
 
+# How many direct messages to look for, per person. River keeps 100 each way.
+DIRECT_MESSAGES = 200
+
 # Seconds without activity in a room before looking for changes its stream missed.
 QUIET_DELAY = 2
 

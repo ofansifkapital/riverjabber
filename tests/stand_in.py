@@ -275,6 +275,51 @@ class Client:
         return room
 
 
+class ClientChat:
+    """A one-to-one chat with a River member."""
+
+    def __init__(self, client, person):
+        self.client = client
+        self.address = f"{person['id']}.{person['key']}@{ADDRESS}".lower()
+        self.start = len(client.inbox)
+
+    def stanzas(self, kind="chat"):
+        return [e for e in self.client.inbox[self.start:]
+                if e.tag.endswith("}message") and e.get("type") == kind
+                and e.get("from", "").partition("/")[0] == self.address]
+
+    def messages(self):
+        """What came from this person, as (text, time)."""
+        found = []
+        for e in self.stanzas():
+            if body := e.findtext("c:body", None, NS):
+                delay = e.find("delay:delay", NS)
+                found.append((body, delay is not None and datetime.fromisoformat(
+                    delay.get("stamp")).timestamp()))
+        return found
+
+    def texts(self):
+        return [text for text, _ in self.messages()]
+
+    def errors(self):
+        return [e.findtext("c:error/{urn:ietf:params:xml:ns:xmpp-stanzas}text", "", NS)
+                for e in self.stanzas("error")]
+
+    def post(self, content):
+        number = f"sent-{next(numbers)}"
+        self.client.send("message", self.address, content, type="chat", id=number)
+        return number
+
+    def say(self, text):
+        return self.post(f"<body>{escape(text)}</body>")
+
+    def error(self, seconds=5):
+        """Wait for one error, and return its text."""
+        found = wait_for(self.errors, seconds)
+        assert found, "no error came"
+        return found[0]
+
+
 class ClientRoom:
     """A room as this client sees it, like jabber.el with an empty history."""
 

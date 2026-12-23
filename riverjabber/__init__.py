@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import shlex
+import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
 
@@ -19,10 +20,13 @@ from .commands import (
 from .people import RiverContacts, RiverParticipant, contact_id, picker_spelling
 from .riverctl import RiverError, command, riverctl
 from .settings import (
-    CHECK_TIMEOUT, INITIAL_MESSAGES, QUOTE_LENGTH, RECONNECT_DELAY, SEND_TIMEOUT)
+    CHECK_TIMEOUT, DIRECT_MESSAGES, INITIAL_MESSAGES, QUOTE_LENGTH, RECONNECT_DELAY, SEND_TIMEOUT)
 from .stream import follow
 
 log = logging.getLogger(__name__)
+
+# riverctl's text for a direct message that it sent, but not successfully or not here.
+SENT_UNCONFIRMED = "<sent: ciphertext only>"
 
 global_config.MAM_MAX_DAYS = 0  # keep the archive forever
 
@@ -183,11 +187,11 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
                 person.leave()
 
     @asynccontextmanager
-    async def sending(self):
+    async def sending(self, seconds=SEND_TIMEOUT):
         """Do one thing at a time in a room, but let nothing block it forever."""
         async with self._session.room_lock(self.legacy_id):
             try:
-                async with asyncio.timeout(SEND_TIMEOUT):
+                async with asyncio.timeout(seconds):
                     yield
             except TimeoutError:
                 raise XMPPError("remote-server-timeout", "River did not answer in time.")
@@ -228,6 +232,46 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
             if "Target message not found" not in error.reason:
                 raise
         return await self.message("send", (reply.fallback or "") + text)
+
+    async def direct_messages(self, *options):
+        """River's direct messages to and from the user, grouped by the other person."""
+        return await self._session.riverctl(
+            "dm", "list", "--limit", str(DIRECT_MESSAGES), *options, "--", self.key)
+
+    async def send_direct(self, key, text):
+        """Write to one member, and return the id of the message.
+
+        Only an error if River does not have it: the user would send it again, and
+        nothing shows them what arrived.
+        """
+        async with self.sending(SEND_TIMEOUT + 2 * CHECK_TIMEOUT):
+            started, token = int(time.time()), None
+            try:
+                async with asyncio.timeout(SEND_TIMEOUT):
+                    answer = await self._session.riverctl(
+                        "dm", "send", "--", self.key, key, text)
+                token = answer["purge_token"]
+                problem = XMPPError("item-not-found", "River lost this message. Send it again.")
+            except TimeoutError:
+                problem = XMPPError(
+                    "remote-server-timeout", "River did not answer in time. This message may "
+                    "still arrive, so ask before you send it again.")
+            except RiverError as error:
+                problem = error
+            try:
+                async with asyncio.timeout(CHECK_TIMEOUT):
+                    threads = await self.direct_messages("--with", key)
+            except (RiverError, TimeoutError):
+                if token:
+                    return token  # probably there
+                raise problem
+            for message in [m for t in threads for m in t["messages"]]:
+                # riverctl knows the text of what it sent only if it saw that succeed.
+                if message["purge_token"] == token or token is None and (
+                        message["body"] == SENT_UNCONFIRMED
+                        and message["timestamp_unix"] >= started):
+                    return message["purge_token"]
+            raise problem
 
     async def is_in_river(self, message_id):
         """riverctl also reports success for a message that River does not have."""

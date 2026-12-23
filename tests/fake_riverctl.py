@@ -47,6 +47,7 @@ class State:
         self.known = {}  # everyone who was ever a member
         self.bans = []  # as `debug bans` lists them
         self.messages = {}
+        self.dms = {}
         self.max_message_size = 1000
         self.configuration_version = 1
 
@@ -81,6 +82,7 @@ class State:
             return []
         [line] = self.on_drop(key)
         self.messages = {i: m for i, m in self.messages.items() if m.get("author") != key}
+        self.dms = {i: m for i, m in self.dms.items() if key not in (m["sender"], m["recipient"])}
         return [{**line, "reason": "banned"}]
 
     def on_rename(self, key, nickname):
@@ -151,6 +153,50 @@ class State:
         if not reactors[emoji]:
             del reactors[emoji]
         return [self.line("reaction", message_id)]
+
+    def on_dm(self, token, **details):
+        self.dms[token] = details
+        return []  # the stream never mentions them
+
+    def on_unlock_dm(self, token):
+        self.dms[token]["locked"] = False
+        return []
+
+    def dm_threads(self, me, other=None, limit=50):
+        """What `dm list` shows to `me`, with everyone or with one other person."""
+        threads = {}
+        for token, dm in sorted(self.dms.items(), key=lambda item: item[1]["timestamp"]):
+            if me not in (dm["sender"], dm["recipient"]):
+                continue
+            mine = dm["sender"] == me
+            peer = dm["recipient"] if mine else dm["sender"]
+            if other in (None, peer):
+                body = dm["body"]
+                if dm["locked"]:
+                    body = "<sent: ciphertext only>" if mine else "<unable to decrypt>"
+                threads.setdefault(peer, []).append({
+                    "direction": "outgoing" if mine else "incoming",
+                    "timestamp": datetime.fromtimestamp(
+                        min(dm["timestamp"], 9**11), timezone.utc).isoformat(),
+                    "timestamp_unix": dm["timestamp"], "body": body, "purge_token": token,
+                    "is_invitation": dm["invitation"] and not dm["locked"]})
+        return [{"counterparty": self.known[peer]["id"],
+                 "counterparty_nickname": self.known[peer]["nickname"],
+                 "messages": messages[-limit:]} for peer, messages in threads.items()]
+
+    def find_member(self, wanted):
+        """The key of a member, from the key itself or the start of a member id."""
+        if len(wanted) > 40:
+            if wanted not in self.members or self.members[wanted].get("provisional"):
+                fail(f"No member with verifying key '{wanted}' is in this room "
+                     "(try `riverctl member list`).")
+            return wanted
+        found = [k for k, p in self.members.items() if p["id"].startswith(wanted)]
+        if not found:
+            fail(f"No member matched '{wanted}' in this room.")
+        if len(found) > 1:
+            fail(f"Recipient prefix '{wanted}' is ambiguous")
+        return found[0]
 
     def on_garbage(self, text, timestamp):
         self.messages[text] = {"garbage": text, "timestamp": timestamp}
@@ -233,6 +279,13 @@ class Room:
         self.do("message", message_id=message_id, author=person["key"], content=content,
                 timestamp=timestamp or now(), reply_to=reply_to, locked=locked)
         return message_id
+
+    def write_dm(self, sender, recipient, body, timestamp=None, invitation=False, locked=False):
+        token = random_text(32, "0123456789abcdef")
+        self.do("dm", token=token, sender=sender["key"], recipient=recipient["key"], body=body,
+                timestamp=int(time.time() if timestamp is None else timestamp),
+                invitation=invitation, locked=locked)
+        return token
 
     def message_ids(self):
         return list(self.state().messages)
@@ -420,6 +473,8 @@ def main():
 
     if trouble == "very slow":
         time.sleep(4)
+    if trouble == "hang" and command == "dm list":
+        time.sleep(60)
 
     if command == "invite create":
         success(invitation_code=f"invitation-{key}-{random_text(8)}")
@@ -467,6 +522,31 @@ def main():
         action = command.split()[1]
         room.do(action, message_id=words[1], author=me["key"], emoji=words[2])
         success(action=action, emoji=words[2])
+    elif command == "dm list":
+        state = room.state()
+        other = options.get("--with")
+        print(json.dumps(state.dm_threads(
+            me["key"], other and state.find_member(other), int(options.get("--limit", 50)))))
+    elif command == "dm send":
+        if trouble == "hang":
+            time.sleep(60)
+        if trouble == "slow":
+            time.sleep(12)
+        state = room.state()
+        recipient = state.known[state.find_member(words[1])]
+        if recipient.get("old_client"):
+            fail("Failed to compose DM: this member has not published a post-quantum key yet, "
+                 "so a direct message cannot be sent to them")
+        if trouble == "lose":
+            return success(recipient=recipient["id"], purge_token="0" * 32)
+        # riverctl keeps the text for `dm list` only after a success.
+        unsure = trouble in ("fail but land", "hang but land")
+        token = room.write_dm(me, recipient, words[2], locked=unsure)
+        if trouble == "hang but land":
+            time.sleep(60)
+        if unsure:
+            fail("Timed out waiting for the node")
+        success(recipient=recipient["id"], purge_token=token)
     elif command == "member list":
         print(json.dumps([{"member_id": p["id"], "nickname": p["nickname"],
                            "verifying_key": p["key"], "invited_by": None}

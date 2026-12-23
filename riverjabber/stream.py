@@ -3,6 +3,8 @@
 import asyncio
 import json
 import logging
+import shlex
+import time
 from collections import defaultdict
 from datetime import UTC, datetime
 from subprocess import PIPE
@@ -16,6 +18,7 @@ from .settings import (
 log = logging.getLogger(__name__)
 
 EVENTS = "messages,reactions,deletes,members,nicknames"
+UNREADABLE_DIRECT = ("<unable to decrypt>", "<unable to decode body>")
 UNREADABLE = "<encrypted>"  # riverctl's text for a message it has no key for, yet
 
 
@@ -88,12 +91,15 @@ async def look_for_missed(session, room_id, activity):
     while True:
         try:
             await asyncio.wait_for(activity.wait(), LOOK_INTERVAL)
-            while True:
+            busy_until = time.monotonic() + LOOK_INTERVAL
+            while time.monotonic() < busy_until:
                 activity.clear()
                 await asyncio.wait_for(activity.wait(), QUIET_DELAY)
+            looks = look_at_direct_messages,  # the stream shows the rest
         except TimeoutError:
-            pass
-        for look in (look_at_people, look_at_messages):  # a ban must show first
+            # A ban must show first, and who is there before what they wrote to the user.
+            looks = look_at_people, look_at_messages, look_at_direct_messages
+        for look in looks:
             try:
                 await look(session, room_id)
             except Exception:
@@ -108,6 +114,55 @@ async def look_at_messages(session, room_id):
             deliver_listed(session, room_id, message)
         await hide_deleted(session, room_id, messages)
         show_reactions(session.rooms.get(room_id), messages)
+
+
+async def look_at_direct_messages(session, room_id):
+    """Show new direct messages: riverctl's stream does not mention them."""
+    room = session.rooms.get(room_id)
+    if room.banned:
+        return
+    async with room.sending():
+        threads = await room.direct_messages()
+        for person in room.participants if threads else ():
+            if person.is_user or not any(
+                    new_direct_messages(person.contact, t) for t in threads
+                    if t["counterparty"] == room.member_id(person.occupant_id)):
+                continue
+            try:
+                # Ask again with their full key: someone else can have the same short id.
+                theirs = await room.direct_messages("--with", person.contact.key)
+                # Get them again: another room may have shown something meanwhile.
+                contact = session.contacts.get(person.contact.legacy_id)
+                for thread in theirs:
+                    for message in new_direct_messages(contact, thread):
+                        show_direct(room, contact, message)
+            except Exception:  # nobody may block what others wrote
+                log.exception("Cannot show what %s wrote", person.nickname)
+
+
+def new_direct_messages(contact, thread):
+    """What someone wrote to the user that is readable, and not shown yet."""
+    shown = contact.extra_attributes.get("shown", [])
+    return [m for m in thread["messages"]
+            if m["direction"] == "incoming" and m["purge_token"] not in shown
+            and m["body"] and m["body"] not in UNREADABLE_DIRECT]
+
+
+def show_direct(room, contact, message):
+    text = message["body"]
+    if message["is_invitation"]:
+        target = text.removeprefix("[Invitation to room ").partition("…")[0]
+        user = room._session.user_jid
+        text += "\nTo accept it, run this. Then room-list shows the room.\n" + shlex.join(
+            command(user.bare, "dm", "accept", "--nickname", user.node, "--from",
+                    room.member_id(contact.jid.bare), "--room", target, "--", room.key))
+    # Its author can claim any time, even one that Python cannot express.
+    when = datetime.fromtimestamp(min(message["timestamp_unix"], time.time()), UTC)
+    contact.send_text(text, message["purge_token"], when=when)
+    # Only now: after a crash, showing it twice is better than never.
+    contact.extra_attributes["shown"] = [
+        *contact.extra_attributes.get("shown", []), message["purge_token"]]
+    contact.extra_attributes["room"] = room.legacy_id
 
 
 async def hide_deleted(session, room_id, messages):

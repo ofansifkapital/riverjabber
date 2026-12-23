@@ -59,7 +59,51 @@ class RiverParticipant(LegacyParticipant[LegacyContact]):
         return presence
 
 
-class RiverContacts(LegacyRoster[LegacyContact]):
+class RiverContact(LegacyContact):
+    """A River member. Writing to them sends a direct message."""
+
+    _STRIP_SHORT_DELAY = False  # Slidge forgets to count whole days
+    CORRECTION = REACTION = RETRACTION = False
+    REPLIES = False  # so that Slidge leaves the quote in the text
+    CHAT_STATES = MARKS = False
+
+    @property
+    def key(self):
+        """Unknown for someone from an older riverjabber whom River no longer lists."""
+        return self.extra_attributes.get("key")
+
+    def room(self):
+        """Where to write to them: where they last wrote, if they are still there."""
+        rooms = [person._room for person in self.participants]
+        last = self.extra_attributes.get("room")
+        return next((r for r in rooms if r.legacy_id == last), rooms[0] if rooms else None)
+
+    async def on_message(self, message):
+        if message.replace:
+            raise XMPPError("feature-not-implemented", "River cannot edit direct messages.")
+        links = [attachment.url for attachment in message.attachments]
+        text = "\n".join([*links, message.body] if message.body else links)
+        if message.reply:
+            # jabber.el names the author, by an address that is of no use to them.
+            for author in (self.jid.local, "me"):
+                text = text.removeprefix(f"> {author}:\n")
+        room = self.room()
+        if room is None or self.key is None:
+            raise XMPPError("item-not-found", "This person is not in a River room with you now.")
+        return await room.send_direct(self.key, text)
+
+    async def on_react(self, message_id, emojis, thread=None):
+        raise XMPPError(
+            "feature-not-implemented", "River cannot react to direct messages.")
+
+    async def on_chat_state(self, state, thread=None):
+        """River has no typing notices. An error would show in the chat."""
+
+    async def on_displayed(self, message_id, thread=None):
+        """River has no read markers either."""
+
+
+class RiverContacts(LegacyRoster[RiverContact]):
     async def create(self, legacy_id):
         # Slidge asks this for any address that a client writes to.
         raise XMPPError("item-not-found", "No River member with this address is known.")
@@ -69,6 +113,8 @@ class RiverContacts(LegacyRoster[LegacyContact]):
         legacy_id = contact_id(member_id, key)
         contact = self.get(legacy_id)
         if contact is None:
-            return self._create(legacy_id, name=name)
+            contact = self._create(legacy_id, name=name)
         contact.name = name  # also in the room
+        if "key" not in contact.extra_attributes:
+            contact.extra_attributes["key"] = key  # the id has it in lowercase
         return contact
