@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: 0cd4c28
+Written on commit: c5ea6a7
 Date: 2026-12-23
 Branch for the user to merge: `claude/private-rooms`
 
@@ -17,8 +17,8 @@ None.
 ## Next steps, in order
 
 1. Late messages. If several things happen at once, riverctl's stream can hold one
-   back until the next change (tested: 2 of 21) or about 5 minutes (source). Idea:
-   `message list` 2 seconds after the last event.
+   back until the next change (tested: 2 of 21) or about 5 minutes (source). Look
+   again with `message list` 2 seconds after the last event (decided).
 2. Reactions, standard replies and deletions. A room reply from jabber.el reaches
    River without its quote or a link (tested); add replies to the lab. jabber.el
    deletes through `on_moderate`. Simplify `is_shown`.
