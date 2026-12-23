@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from .fake_riverctl import new_person
 from .stand_in import ADDRESS, NS, ClientRoom, wait_for
 
@@ -34,6 +36,21 @@ def test_two_people_with_the_same_short_id_stay_separate(room, river):
     river.write(river.owner, "I am bob")
     river.write(forger, "So am I")
     assert room.message("I am bob")["person"] != room.message("So am I")["person"]
+
+
+@pytest.mark.parametrize("bad", ["\x01", "\ufffe"])
+def test_characters_that_xmpp_forbids_do_not_stop_the_gateway(own_gateway, bad):
+    river = own_gateway.new_river_room(name=f"Ca{bad}ts", owner=f"b{bad}ob")
+    alice = own_gateway.client("alice")
+    room = alice.join(river)
+    number = river.write(river.owner, f"he{bad}llo")
+    river.do("react", message_id=number, author=river.owner["key"], emoji=f"{bad}👍")
+    river.write(river.owner, "bye", reply_to=number)
+    room.settle()
+    alice.ask(room.address, f"<query xmlns='{NS['disco']}'/>")
+    room.enter()
+    assert f"bob.{river.owner['id']}" in room.people
+    assert room.texts()[0] == "hello"
 
 
 def test_after_a_nickname_change_messages_still_belong_to_the_same_person(room, river):

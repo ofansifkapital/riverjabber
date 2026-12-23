@@ -6,6 +6,8 @@ import os
 import shlex
 from subprocess import PIPE
 
+from slidge.util import strip_illegal_chars
+
 from .settings import DATA_DIR, RIVERCTL_PATH
 
 
@@ -16,6 +18,23 @@ class RiverError(Exception):
 def command(account, *arguments):
     folder = os.path.join(DATA_DIR, account)
     return [RIVERCTL_PATH, "--config-dir", folder, "--format", "json", *arguments]
+
+
+def parse(line):
+    """Read riverctl's JSON, without the characters that XMPP forbids.
+
+    Anyone in River can use them, and one in a nickname would stop the gateway.
+    """
+    def clean(value):
+        if isinstance(value, str):
+            return strip_illegal_chars(value)
+        if isinstance(value, list):
+            return [clean(v) for v in value]
+        if isinstance(value, dict):
+            return {clean(k): clean(v) for k, v in value.items()}
+        return value
+
+    return clean(json.loads(line))
 
 
 async def riverctl(account, *arguments):
@@ -29,4 +48,4 @@ async def riverctl(account, *arguments):
             process.kill()
     if process.returncode:
         raise RiverError(f"{errors.decode().strip()}\nThe command was:\n{shlex.join(line)}")
-    return json.loads(output)
+    return parse(output)

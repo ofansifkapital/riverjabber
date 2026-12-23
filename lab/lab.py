@@ -303,7 +303,8 @@ class Lab:
             raise Failed(f"{error}. It shows: {person(carol)}")
         self.wait_for("jabber.el does not say that carol came in", lambda: self.emacs(
             "lab-notices", room, f"{carol} <") != "0")
-        self.bob("member", "set-nickname", room_key, "robert")
+        # XMPP forbids this character: passed on, it would stop the gateway.
+        self.bob("member", "set-nickname", room_key, "rob\x01ert")
         robert = bob.replace("bob.", "robert.")
         self.wait_for("bob's new nickname does not show",
                       lambda: person(robert) != "nil" and person(bob) == "nil")

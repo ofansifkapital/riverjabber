@@ -8,9 +8,7 @@ from datetime import UTC, datetime
 from subprocess import PIPE
 from textwrap import indent
 
-from slidge.util import strip_illegal_chars
-
-from .riverctl import command
+from .riverctl import command, parse
 from .settings import CATCH_UP_DELAYS, INITIAL_MESSAGES, RECONNECT_DELAY
 
 log = logging.getLogger(__name__)
@@ -74,7 +72,7 @@ async def catch_up(session, room_id):
 def deliver(session, room_id, line):
     try:
         # A room object does not notice who enters later, so get a new one.
-        show(session.rooms.get(room_id), json.loads(line))
+        show(session.rooms.get(room_id), parse(line))
     except Exception:
         # The next start of the stream tries this message again.
         log.exception("Skipped an event: %s", line)
@@ -124,8 +122,7 @@ def is_shown(room, event):
     if event["type"] == "message":
         # A replay, not a new edit. Its quote changes when the original does.
         shown.append(re.sub(r"\A(> .*\n)+\n", "", shown[0]))
-    stored = strip_illegal_chars(content, "\N{REPLACEMENT CHARACTER}")  # as Slidge does
-    return stored.strip() in [text.strip() for text in shown]
+    return content.strip() in [text.strip() for text in shown]
 
 
 def time_of(event):
