@@ -33,9 +33,8 @@ each XMPP account, and Slidge's database in `slidge/`.
   Slidge is 0.6.0 or later.
 - **One person, one machine, loopback only.**
 - **Each XMPP account is a separate River identity**, with the account name as its
-  nickname. The user makes several accounts to be several people in River.
-  `riverctl` keeps one identity per room in each data folder, so riverjabber
-  gives every account its own folder and always picks the right one.
+  nickname. `riverctl` keeps one identity per room in each data folder, so
+  riverjabber gives every account its own folder and always picks the right one.
 - **Using a new invitation for each account is the user's job.** An invitation
   holds the new member's key, so accounts that share one become the same person
   (tested). The README warns about it; the gateway does not check.
@@ -59,8 +58,8 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **One lock per room, with a timeout**, so a stuck send cannot block a room
   forever. If a send fails but the message landed anyway, it shows up later as
   the user's.
-- **The lock also keeps messages in the order they were typed.** Without it, six
-  quick messages reached River as 1, 3, 5, 0, 2, 4.
+- **The lock also keeps messages in the order they were typed.** Without it,
+  six quick messages arrived shuffled (tested).
 - **An unknown message from our own key came from another client.** Show it, as
   the user.
 - **Use River's timestamps**, except those in the future: an author can claim any
@@ -123,17 +122,18 @@ each XMPP account, and Slidge's database in `slidge/`.
 ### Direct messages
 
 - **Short exchanges use in-room DMs**, shown as one-to-one chats. **Longer talks
-  use a private room for two**, which is an ordinary room.
+  use a private room for two.**
 - **Ask River for new DMs every 10 seconds in each room**; riverctl cannot announce
-  them. This is cheap in a small room (tested); ask less often if busy rooms are
-  slow.
-- **The first check shows every DM River still has**, with its original time.
-  Remember each `purge_token`, the DM's id, so none appears twice.
+  them. Ask less often if busy rooms are slow.
+- **The first check shows every DM to the user that River still has**, with its
+  original time. Remember each `purge_token`, the DM's id, so none appears twice.
+- **A reply starts with the original as quoted text** (`> like this`), because
+  riverctl cannot link DMs.
 - **Never purge a DM by ourselves.**
-- **Accepted limits:** no edits, reactions, deletions or linked replies. River
-  refuses people who left or have no post-quantum key. It keeps the
-  newest 100 each way per pair, and 300 per room by default. DMs that
-  arrive while every client is offline reach only the first to connect.
+- **Accepted limits:** no edits, reactions or deletions. River refuses people who
+  left or have no post-quantum key. It keeps the newest 100 each way per pair, and
+  300 per room by default. DMs that arrive while every client is offline reach only
+  the first to connect.
 
 ### Commands
 
@@ -148,13 +148,15 @@ each XMPP account, and Slidge's database in `slidge/`.
 
 - **The tests are the feature list.** Each expected behaviour has one, named in
   plain words and written before the code. Until it works it is marked as expected
-  to fail (`xfail`, strict), so making it work forces the mark to go.
+  to fail (`xfail`, strict).
 - **Two layers.** Quick automated tests start the real gateway between a fake
   `riverctl` and a stand-in XMPP server, so they outlive a Slidge upgrade. The lab
   runs the real chain: a private Prosody, a separate jabber.el and the gateway,
   with throwaway River identities. It never touches the user's accounts or history.
 - **The fake is not evidence.** It is for speed, and for what real River cannot do
   on demand, such as a stuck send. How River behaves is checked on the real chain.
+- **Check replies in rooms and DMs on the real chain**, from jabber.el and
+  Profanity. In July, the user's replies sometimes vanished.
 - **The lab's setup script lives in the repository**; its keys and data do not.
 
 ### Rooms
@@ -162,7 +164,7 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Closing a chat never leaves the River room**; only `leave-group` does.
 - **Everyone has their real role.** River's room owner is the owner; everyone else,
   the user included, is an ordinary participant who can still write.
-- **Room lists give a clickable `xmpp:` link** with the lowercased key.
+- **Room lists give a clickable `xmpp:` link.**
 - **Replies use the XMPP standard, XEP-0461**, in both directions, through
   Slidge and `riverctl message reply`.
 
