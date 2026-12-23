@@ -1,6 +1,6 @@
 import time
 
-from .stand_in import wait_for
+from .stand_in import NS, wait_for
 
 
 def quoted(message, answer):
@@ -106,3 +106,36 @@ def test_an_edited_reply_keeps_its_quote_when_the_original_is_gone(own_gateway):
     room.enter()
     room.settle()
     assert room.texts()[1:] == [expected]
+
+
+def test_a_reply_to_a_deleted_message_does_not_repeat_it(room, river):
+    number = river.write(river.owner, "my secret")
+    message = room.message("my secret")
+    river.do("delete", message_id=number, author=river.owner["key"])
+    assert wait_for(lambda: room.texts() == [])
+    room.reply(message, "What was that?")
+    assert wait_for(lambda: room.in_river("What was that?"))
+    assert not any("my secret" in m["content"] for m in river.state().messages.values())
+
+
+def test_a_reply_that_failed_is_never_sent_twice(room, river):
+    """Not even if it contains the words by which we know why riverctl failed."""
+    river.write(river.owner, "Why?")
+    message = room.message("Why?")
+    river.make_trouble(reply="fail but land")
+    text = "It said: Target message not found"
+    room.reply(message, text)
+    assert wait_for(lambda: room.in_river(text))
+    room.settle()
+    assert sum(text in m["content"] for m in river.state().messages.values()) == 1
+
+
+def test_a_message_edited_at_once_can_be_answered(room, river):
+    river.make_trouble(send="slow")
+    number = room.post("<body>Tee?</body>")
+    room.post(f"<body>Tea?</body><replace xmlns='{NS['correct']}' id='{number}'/>")
+    assert wait_for(lambda: room.in_river("Tea?") and room.update().edits_seen)
+    [edit] = room.edits_seen
+    room.reply({**room.message("Tea?"), "id": edit}, "Yes")
+    assert wait_for(lambda: room.in_river("Yes"))
+    assert room.in_river("Yes")[0]["reply_to"] in river.state().messages

@@ -47,6 +47,7 @@ class State:
         self.known = {}  # everyone who was ever a member
         self.bans = []  # as `debug bans` lists them
         self.messages = {}
+        self.max_message_size = 1000
 
     def apply(self, change):
         return getattr(self, "on_" + change["do"])(**change["with"])
@@ -120,6 +121,13 @@ class State:
 
     def on_prune(self, message_id):
         del self.messages[message_id]  # a room keeps only its newest messages
+        return []
+
+    def on_resize(self, max_message_size):
+        """The owner sets a new limit, and River drops the messages above it."""
+        self.max_message_size = max_message_size
+        self.messages = {i: m for i, m in self.messages.items()
+                         if len(m["content"].encode()) <= max_message_size}
         return []
 
     def on_react(self, message_id, author, emoji):
@@ -447,6 +455,8 @@ def main():
                           for p in room.state().members.values()]))
     elif command == "debug bans":
         print(json.dumps(room.state().bans))
+    elif command == "debug config":
+        print(json.dumps({"max_message_size": room.state().max_message_size}))
     elif command == "room leave":
         del mine[key]
         mine_path.write_text(json.dumps({"rooms": mine}))

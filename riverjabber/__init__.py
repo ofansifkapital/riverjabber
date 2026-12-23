@@ -108,6 +108,9 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         """The people River lists now."""
         return await self._session.riverctl("member", "list", "--", self.key)
 
+    async def config(self):
+        return await self._session.riverctl("debug", "config", "--", self.key)
+
     @property
     def banned(self):
         # A new invitation gives the user a new id.
@@ -181,18 +184,23 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         return message_id
 
     async def send(self, text, reply):
-        if not reply:
+        original = reply and self.river_id(original_id(reply.msg_id))
+        if not reply or self.archive.is_deleted(original):  # do not repeat what it said
             return await self.message("send", text)
         try:
-            return await self.message("reply", reply.msg_id, text)
+            return await self.message("reply", original, text)
         except RiverError as error:
-            if "Target message not found" not in str(error):
+            if "Target message not found" not in error.reason:
                 raise
         return await self.message("send", (reply.fallback or "") + text)
 
     async def is_in_river(self, message_id):
         """riverctl also reports success for a message that River does not have."""
-        return any(m["message_id"] == message_id for m in await self.newest_messages())
+        return await self.find(message_id) is not None
+
+    async def find(self, message_id):
+        return next((m for m in await self.newest_messages()
+                     if m["message_id"] == message_id), None)
 
     def expected_echoes(self, message_id):
         """The user's edits of a message that River's stream has yet to repeat."""
@@ -223,8 +231,7 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         user = self.participants.get_user()
         try:
             async with self.sending():
-                message = next((m for m in await self.newest_messages()
-                                if m["message_id"] == message_id), None)
+                message = await self.find(message_id)
                 if message is None:
                     raise XMPPError("item-not-found", "River no longer has this message.")
                 my_id = self.extra_attributes["me"]["member_id"]
@@ -241,19 +248,25 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
             raise
 
     async def on_retract(self, message_id, thread=None):
-        """Delete a message, as Gajim asks for it. Slidge then tells the clients."""
-        message_id = original_id(message_id)
-        if self.archive.is_deleted(message_id):
-            return  # Gajim asks again for each edit
+        """Delete a message, as Gajim asks for it."""
         async with self.sending():
+            message_id = self.river_id(original_id(message_id))
+            if self.archive.is_deleted(message_id):
+                return  # Gajim asks again for each edit
+            message = await self.find(message_id)
+            if message is None:
+                raise XMPPError("item-not-found", "River no longer has this message.")
+            # River would ignore it, but still keep it in place of a message.
+            if not self.is_me(message["author_verifying_key"]):
+                raise XMPPError("forbidden", "You can delete only your own messages.")
             await self.message("delete", message_id)
             if await self.is_in_river(message_id):
-                raise XMPPError("forbidden", "You can delete only your own messages.")
+                raise XMPPError("undefined-condition", "River did not delete this message.")
+            self.hide(message_id, self.participants.get_user())
 
     async def on_moderate(self, message_id, reason=None):
         """Delete a message, as jabber.el asks for it."""
         await self.on_retract(message_id)
-        self.hide(message_id, self.participants.get_user())
 
     def hide(self, message_id, author):
         """Tell the clients that a message is deleted, if we have not yet."""

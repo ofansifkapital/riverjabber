@@ -10,7 +10,8 @@ from subprocess import PIPE
 from slidge.util.util import remove_emoji_variation_selector_16 as bare
 
 from .riverctl import command, parse
-from .settings import INITIAL_MESSAGES, LOOK_INTERVAL, QUIET_DELAY, RECONNECT_DELAY
+from .settings import (
+    INITIAL_MESSAGES, LOOK_INTERVAL, QUIET_DELAY, RECONNECT_DELAY, SIZE_MARGIN)
 
 log = logging.getLogger(__name__)
 
@@ -97,29 +98,32 @@ async def look_at_messages(session, room_id):
         messages = await room.newest_messages()
         for message in messages:
             deliver_listed(session, room_id, message)
-        for event in await missed_deletions(session.rooms.get(room_id), messages):
-            deliver(session, room_id, json.dumps(event))
+        await hide_deleted(session.rooms.get(room_id), messages)
         show_reactions(session.rooms.get(room_id), messages)
 
 
-async def missed_deletions(room, messages):
-    """The messages that River listed the last time and that are deleted now.
+async def hide_deleted(room, messages):
+    """Hide messages that are gone from River while it has an older one by their author.
 
-    River also drops the oldest messages, and those of people who were banned.
+    River drops someone's oldest messages first: those that are too old, those of a
+    newcomer who writes many, and all of someone who was banned and came back.
     """
-    now = {m["message_id"]: m["author_verifying_key"] for m in messages}
-    before = room.extra_attributes.get("listed", {})
-    if now == before:
-        return []
-    ids = list(before)
-    oldest_left = next((n for n, i in enumerate(ids) if i in now), len(ids))
-    gone = [i for i in ids[oldest_left:] if i not in now]
-    # Ask only now: someone could have been banned just before.
-    members = {m["verifying_key"]: m for m in await room.members()} if gone else {}
-    room.extra_attributes["listed"] = now
-    return [{"type": "delete", "message_id": i, "author": author["member_id"],
-             "nickname": author["nickname"], "author_verifying_key": before[i]}
-            for i in gone if (author := members.get(before[i]))]
+    first = {}
+    for message in messages:
+        first.setdefault(message["author_verifying_key"], message)
+    first.pop(None, None)  # those who left
+    oldest = {}
+    for key, message in first.items():
+        person = room.person(message["author"], message["nickname"], key)
+        oldest[person.occupant_id] = time_of(message), person
+    gone = room.archive.gone({m["message_id"] for m in messages},
+                             {who: when for who, (when, _) in oldest.items()})
+    if gone:
+        limit = (await room.config())["max_message_size"]
+        for message_id, who, text in gone:
+            # River also drops what is above the room's limit, which can change.
+            if len(text.encode()) + SIZE_MARGIN <= limit:
+                room.hide(message_id, oldest[who][1])
 
 
 def deliver_listed(session, room_id, message):

@@ -68,7 +68,7 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Show `<encrypted>` until the key to a message arrives**, then the text.
 - **After each message, edit and deletion, check River**, and show an error if it
   failed. riverctl reports success even if River dropped it (tested). Never
-  send it again by ourselves: it could appear twice.
+  send it again: it could appear twice.
 - **Undo an edit that failed** by sending the old text: jabber.el does not.
 - **Replay only what the client is missing.** A River room keeps its newest 100
   messages unless its owner sets another limit, so a long outage can lose some.
@@ -76,8 +76,8 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Slidge's archive has no time limit**, instead of 7 days.
 - **A deletion only hides the message**, and all its edits, or Gajim keeps showing
   it. The local databases keep the text.
-- **A message missing from River's list is deleted only if** an older one stays and
-  its author is a member. Otherwise it was too old, or banned.
+- **A message missing from River's list is deleted only if** an older one by its
+  author stays. Age, bans and limits take the oldest first.
 - **Switching from the July version must not duplicate history.** Contacts change
   the sender id that jabber.el compares, so replayed old messages could be stored
   again (not seen). Remove the old River chats from a copy of
@@ -169,7 +169,7 @@ each XMPP account, and Slidge's database in `slidge/`.
   which are not stored.
 - **Replies use the XMPP standard, XEP-0461**, in both directions, through
   Slidge and `riverctl message reply`. If River lost the original, send the
-  quote as text.
+  quote as text, unless it was deleted.
 
 ## Wanted later
 

@@ -28,4 +28,9 @@ CHECK_TIMEOUT = 5
 
 # Seconds before a stream that stopped starts again.
 RECONNECT_DELAY = 3
-QUOTE_LENGTH = 50  # as in riverctl
+
+# How many characters of a message a reply quotes, as in riverctl.
+QUOTE_LENGTH = 50
+
+# How many bytes River may add to the text of a message when it checks its size.
+SIZE_MARGIN = 300

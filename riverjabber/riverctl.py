@@ -14,6 +14,10 @@ from .settings import DATA_DIR, RIVERCTL_PATH
 class RiverError(Exception):
     """riverctl failed. The text holds the command, to run it by hand."""
 
+    def __init__(self, reason, line):
+        super().__init__(f"{reason}\nThe command was:\n{shlex.join(line)}")
+        self.reason = reason
+
 
 def command(account, *arguments):
     folder = os.path.join(DATA_DIR, account)
@@ -48,5 +52,5 @@ async def riverctl(account, *arguments):
         if process.returncode is None:
             process.kill()
     if process.returncode:
-        raise RiverError(f"{errors.decode().strip()}\nThe command was:\n{shlex.join(line)}")
+        raise RiverError(errors.decode().strip(), line)
     return parse(output)
