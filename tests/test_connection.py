@@ -2,7 +2,11 @@ import os
 import re
 import signal
 import threading
+import time
 
+import pytest
+
+from .fake_riverctl import new_person
 from .stand_in import wait_for
 
 
@@ -115,3 +119,40 @@ def test_a_message_sent_just_as_the_gateway_connects_does_not_get_stuck(alice, r
     assert wait_for(lambda: "stuck_at_start" not in river.trouble_path.read_text())
     river.write(river.owner, "hello")
     room.message("hello", 6)
+
+
+@pytest.fixture
+def busy_moment(room, river):
+    """The next change in River arrives, but the one after it gets stuck."""
+    time.sleep(4)  # until the gateway has looked for what its new stream missed
+    river.make_trouble(stuck_after_next=True)
+    river.write(river.owner, "one")
+    room.message("one")
+
+
+def test_a_message_does_not_get_stuck_when_much_happens_at_once(busy_moment, room, river):
+    river.write(river.carol, "two")
+    room.message("two", 5)
+    room.settle()
+    assert room.texts() == ["one", "two"]
+
+
+def test_an_edit_does_not_get_stuck_when_much_happens_at_once(busy_moment, room, river):
+    river.do("edit", message_id=room.message("one")["id"], author=river.owner["key"],
+             content="ONE")
+    room.message("ONE", 5)
+
+
+def test_a_new_member_does_not_get_stuck_when_much_happens_at_once(busy_moment, room, river):
+    dave = new_person("dave")
+    river.do("join", person=dave)
+    assert wait_for(lambda: f"dave.{dave['id']}" in room.update().people, 5)
+
+
+def test_the_gateway_leaves_a_quiet_room_alone(busy_moment, room, river):
+    river.write(river.carol, "two")
+    room.message("two", 5)
+    time.sleep(1)
+    river.make_trouble(list="refuse")
+    time.sleep(5)
+    assert "list" in river.trouble_path.read_text(), "it asked River again"

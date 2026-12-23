@@ -9,7 +9,7 @@ from subprocess import PIPE
 from textwrap import indent
 
 from .riverctl import command, parse
-from .settings import CATCH_UP_DELAYS, INITIAL_MESSAGES, RECONNECT_DELAY
+from .settings import INITIAL_MESSAGES, QUIET_DELAY, RECONNECT_DELAY, START_DELAYS
 
 log = logging.getLogger(__name__)
 
@@ -38,14 +38,18 @@ async def read_stream(session, room_id, key):
         *command(session.user_jid.bare, "message", "stream", "--subscribe", "--events", EVENTS,
                  "--initial-messages", str(INITIAL_MESSAGES), "--", key),
         stdout=PIPE, limit=2**24)  # room for very long messages
-    catching_up = asyncio.create_task(catch_up(session, room_id))
+    activity = asyncio.Event()
+    for delay in START_DELAYS:
+        asyncio.get_running_loop().call_later(delay, activity.set)
+    looking = asyncio.create_task(look_when_quiet(session, room_id, activity))
     try:
         async for line in process.stdout:
             async with session.room_lock(room_id):
                 deliver(session, room_id, line)
+            activity.set()
         log.warning("riverctl stopped with status %s, room %s", await process.wait(), key)
     finally:
-        catching_up.cancel()
+        looking.cancel()
         if process.returncode is None:
             process.kill()
 
@@ -66,13 +70,20 @@ async def look_at_people(session, room_id):
             session.rooms.get(room_id).stop_after_ban()
 
 
-async def catch_up(session, room_id):
-    """Look for what happened while riverctl was subscribing to the room.
+async def look_when_quiet(session, room_id, activity):
+    """After each burst of activity, look once for what riverctl's stream missed.
 
-    Its stream shows that only with the next change in the room, or after 5 minutes.
+    It misses a change while it subscribes, or while it reads the room for an earlier
+    one, and shows it only with the next change or after 5 minutes.
     """
-    for delay in CATCH_UP_DELAYS:
-        await asyncio.sleep(delay)
+    while True:
+        await activity.wait()
+        while activity.is_set():
+            activity.clear()
+            try:
+                await asyncio.wait_for(activity.wait(), QUIET_DELAY)
+            except TimeoutError:
+                pass
         room = session.rooms.get(room_id)
         try:
             async with room.sending():
