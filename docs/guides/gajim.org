@@ -1,0 +1,87 @@
+#+title: River in Gajim
+
+This guide starts where the installation in the [[file:../../README.org][README]] ends: riverjabber runs, and
+you made an XMPP account.  The account here is =alice-gajim@localhost=.  Use your own
+name wherever you see it.
+
+* 1. Install and log in
+
+riverjabber was tested with Gajim 2.8 from [[https://flathub.org/apps/org.gajim.Gajim][Flathub]].  Debian 13 has version 2.1, which
+nobody has tried.
+
+#+begin_src shell
+sudo apt install flatpak
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.gajim.Gajim
+flatpak run org.gajim.Gajim
+#+end_src
+
+1. In the welcome window, type your address and password.  Tick *Advanced Settings*,
+   then click *Log In*.
+2. Fill in the server as in this picture, then click *Log In*:
+
+   [[file:images/gajim-server.png]]
+
+3. Click *Connect* once.  If the window stays open, quit Gajim and start it again.
+4. Gajim warns about an "Insecure Connection".  Click *Connect Anyway*: this
+   connection stays inside your computer.
+
+The warning returns at each start.  To turn it off, click your round picture at the
+bottom left, then *Settings*, *Connection*, and switch off *Confirm Unencrypted
+Connection*.  If Gajim ever stays at "Connecting", restart it.
+
+* 2. Register
+
+This is needed once for each account.
+
+1. Click *Start Chat*, type =riverjabber.localhost= and press Enter.
+2. Write =register=.
+3. Answer =no= to each of the nine questions, until you see "Success, welcome!"
+
+The bell at the top left then shows a contact request from riverjabber.  Click
+*Accept*.
+
+* 3. Accept an invitation and enter the room
+
+1. In the same chat, write =invite-accept=, a space, and your invitation.
+2. After some seconds, the answer has a link that starts with =xmpp:=.  Click it, and
+   press Enter.
+
+   [[file:images/gajim-link.png]]
+
+3. Click *Join*.  You need not change the nickname: in River, it is always that of
+   your account.
+
+Gajim calls every room "Open" and "Public" here, also a private one.  That is only
+about XMPP inside your computer.  Who can enter and read the room is up to River.
+
+From now on, Gajim enters the room by itself when it starts.
+
+* 4. Write, correct, reply, react, delete
+
+Write at the bottom and press Enter.  For everything else, move the mouse over a
+message.  Three buttons appear: react, reply, and =…= for more.
+
+[[file:images/gajim-buttons.png]]
+
+[[file:images/gajim-menu.png]]
+
+- *Edit…* corrects your message.
+- *Retract…* deletes your message in River.
+- *Delete Messages Locally…* only hides it from you.  Everyone else still sees it.
+
+To take a reaction back, click it below the message.
+
+* 5. Direct messages
+
+Right-click a person in the list on the right, then click *Direct Message…*
+
+[[file:images/gajim-direct.png]]
+
+If you do not see the list, click the button with the two people, at the top right.
+
+* 6. What is different
+
+- In a direct message, you cannot edit, react or delete: River cannot do that, or not
+  for riverjabber.  If you try, you get an error, and the other person sees no change.
+- *Moderate…* is grey, because riverjabber cannot delete other people's messages.

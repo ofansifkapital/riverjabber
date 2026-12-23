@@ -40,11 +40,16 @@ Nobody has tried this yet.
 You need Debian 13, a running [[https://freenet.org/][Freenet]] node, and [[https://github.com/freenet/river/releases/latest][riverctl]] 0.2.36 or later in
 =~/.cargo/bin/=.
 
-1. Install Prosody, the XMPP server.  Turn off the copy that Debian starts,
-   because riverjabber uses a private one.
+1. Install Prosody, the XMPP server, from Debian's backports: riverjabber was tested
+   with version 13.0.8.  Turn off the copy that Debian starts, because riverjabber
+   uses a private one.  In Qubes OS, do this step in the template.
 
    #+begin_src shell
-   sudo apt install prosody python3-venv
+   echo "deb https://deb.debian.org/debian trixie-backports main" |
+       sudo tee /etc/apt/sources.list.d/backports.list
+   sudo apt update
+   sudo apt install -t trixie-backports prosody
+   sudo apt install python3-venv
    sudo systemctl disable --now prosody
    #+end_src
 
@@ -67,17 +72,27 @@ You need Debian 13, a running [[https://freenet.org/][Freenet]] node, and [[http
 
 4. Make an XMPP account.  Its name becomes your nickname in River.  If you use
    River from several places, a name like =alice-emacs= shows which one it is.
-   This asks for a password:
+   This asks for a password.  If it also says that it cannot find =lua-unbound=,
+   ignore that: only servers on the internet need it.
 
    #+begin_src shell
    prosodyctl --config ~/.config/prosody/prosody.cfg.lua adduser alice@localhost
    #+end_src
 
-5. In your XMPP client, log in as =alice@localhost= with server =127.0.0.1=,
-   and start a chat with =riverjabber.localhost=.  Send =register=, and
-   answer =no= to each question.  Then send =invite-accept= with an
-   invitation from the [[https://freenet.org/quickstart/][Freenet quickstart page]].  The answer has a link to
-   the room.
+5. Go on with the guide for your XMPP client.  It shows how to log in, register,
+   enter a room and use it:
+
+   - [[file:docs/guides/jabber-el.org][jabber.el]], in Emacs
+   - [[file:docs/guides/gajim.org][Gajim]]
+   - [[file:docs/guides/profanity.org][Profanity]], in a terminal
+
+   In another client, log in as =alice@localhost= with server =127.0.0.1=, without
+   encryption, and start a chat with =riverjabber.localhost=.  Send =register=, and
+   answer =no= to each question.  Then send =invite-accept= with your invitation.
+   The answer has a link to the room.
+
+You need an invitation for each account.  A member of the room can make one, or take
+one from the [[https://freenet.org/quickstart/][Freenet quickstart page]].
 
 To be someone else in River, make another XMPP account and repeat steps 4
 and 5 *with a new invitation*.  An invitation contains the new member's key:
@@ -129,22 +144,6 @@ seconds.
 - River keeps the newest 100 messages in each direction, and usually 300 for the
   whole room.  For longer talks, make a private room for two.
 - An invitation to a room arrives as text, with the command to accept it.
-
-** Profanity
-
-Reading, writing, corrections and direct messages work in Profanity 0.15.  Some
-things are different from other clients:
-
-- It has no reactions, and does not show those of others.
-- It cannot delete messages.  If someone else does, a line that says so takes the
-  place of the text.  If the message was edited, more such lines come at the end.
-- To quote a message, type =>= and press Tab.  In River this is ordinary text, not
-  a reply.  Replies from others show with the quote.
-- When you enter a room, you see its messages of the last day.  After a lost
-  connection, they show a second time if the room's window is still open.
-- To write to someone in the room, type =/msg= and their name there.  If you get the
-  error "Expected JID for contact", nothing was sent: use their address instead,
-  from another window.
 
 * Commands
 

@@ -1,0 +1,110 @@
+#+title: River in Emacs, with jabber.el
+
+This guide starts where the installation in the [[file:../../README.org][README]] ends: riverjabber runs, and
+you made an XMPP account.  The account here is =alice-emacs@localhost=.  Use your own
+name wherever you see it.
+
+=C-x= means: hold Ctrl and press x.  =C-x C-j C-c= means: do that with x, then j, then
+c.  =RET= is the Enter key.
+
+* 1. Install and log in
+
+You need jabber.el 0.16 or later.  Debian 13 itself has 0.9, which is too old, so take
+it from backports, as you did for Prosody:
+
+#+begin_src shell
+sudo apt install -t trixie-backports elpa-jabber
+#+end_src
+
+Put this in your Emacs settings, =~/.config/emacs/init.el= or =~/.emacs=:
+
+#+begin_src emacs-lisp
+(require 'jabber)
+(require 'browse-url)
+(setq jabber-account-list
+      '(("alice-emacs@localhost"
+         (:network-server . "127.0.0.1")
+         (:connection-type . network))))
+;; Enter a room by a click on its link.
+(add-to-list 'browse-url-handlers '("\\`xmpp:" . jabber-handle-uri))
+#+end_src
+
+If you have other accounts already, add this one to your list instead of replacing it.
+Then restart Emacs, press =C-x C-j C-c= and type your password.
+
+* 2. Register
+
+This is needed once for each account.
+
+1. Press =C-x C-j C-j=, type =riverjabber.localhost= and press =RET=.  The chat with
+   the gateway opens.
+2. *Turn off encryption in this chat:* press =C-c C-e=, then =p=.  At the top,
+   =[OMEMO]= changes to =[plaintext]=.  jabber.el remembers this.
+
+   [[file:images/jabber-el-plaintext.png]]
+
+   jabber.el encrypts every new chat between two people, but riverjabber cannot read
+   that.  If you forget this step, you see "OMEMO: no sessions for
+   riverjabber.localhost, cannot send", and nothing is sent.  Plain text is safe here:
+   this chat stays inside your computer, and River itself encrypts private rooms and
+   direct messages.
+3. Type =register= and press =RET=.
+4. Answer =no= to each of the nine questions, until you see "Success, welcome!"
+
+If the gateway asks to see when you are online, click =Mutual=.
+
+* 3. Accept an invitation and enter the room
+
+1. In the same chat, type =invite-accept=, a space, and your invitation.  Press =RET=.
+2. After some seconds, the answer has a link that starts with =xmpp:=.  Click it.
+
+   [[file:images/jabber-el-link.png]]
+
+3. Press =RET= to accept the nickname.  In River, your name is always that of your
+   account.
+
+From now on, jabber.el enters the room by itself when you log in.  To open it, press
+=C-x C-j C-m=, then =TAB= to complete the address, and =RET=.
+
+* 4. Write, correct, reply, react, delete
+
+To write, type below the line and press =RET=.  For everything else, first move the
+cursor to a message, by a click or with the arrow keys.  Then:
+
+| Keys        | What it does                                                   |
+|-------------+----------------------------------------------------------------|
+| =C-c C-r=   | Reply.  Write below the quote, then =RET=                       |
+| =!=         | React.  Press =TAB= to see the emojis, and click one            |
+| =C-c C-o M= | Delete your message.  Press =RET= when it asks for a reason     |
+| =C-c C-o E= | Correct your last message, wherever the cursor is              |
+
+To take a reaction back, choose the same emoji again.  =C-c C-o= alone shows a menu:
+
+[[file:images/jabber-el-menu.png]]
+
+[[file:images/jabber-el-reaction.png]]
+
+* 5. Direct messages
+
+1. In the room, press =C-c C-m w=.  The list of people opens.
+2. Click the start of the person's address, in the last column.  Press =C-SPC=, =C-e=
+   and =M-w= to copy it.  (=M-w= means: hold Alt and press w.)
+
+   [[file:images/jabber-el-people.png]]
+
+3. Press =C-x C-j C-j=, then =C-y= to paste the address, then =RET=.
+4. Turn off encryption in this chat too: =C-c C-e=, then =p=.  Then write.
+
+If someone writes to you first, only step 4 is left before you can answer.
+
+*Do not use "Private chat" in the menu of the room.*  What you write there looks sent,
+but nobody gets it.
+
+* 6. What is different
+
+- You can correct only your last message in a chat.
+- In a direct message, jabber.el shows your correction even though River cannot do it:
+  you get an error, and the other person still sees the old text.
+- Deleted messages leave a line that says "Message retracted".
+- *Be careful with "Retract all by occupant" in the menu:* on one of your own
+  messages, it deletes all that you wrote in the room.
