@@ -233,6 +233,7 @@ def success(**details):
 
 
 def stream(room, initial, kinds, subscribe):
+    gateway = os.getppid()
     room.streams.mkdir(exist_ok=True)
     (room.streams / str(os.getpid())).touch()
     changes = room.changes()
@@ -267,7 +268,7 @@ def stream(room, initial, kinds, subscribe):
                     show(line)
             seen += len(fresh)
         time.sleep(0.02)
-        if os.getppid() == 1:
+        if os.getppid() != gateway:
             sys.exit()  # the gateway is gone
 
 
