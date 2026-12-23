@@ -52,9 +52,8 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Sending holds a lock for that room.** The stream reader waits until
   `message send` has returned its id. River's echo can arrive before or after
   that (tested). A known id is our echo, so skip it.
-- **One lock per room, with a timeout**, so a stuck send cannot block a room
-  forever.
-- **The lock also keeps messages in the order they were typed.**
+- **One lock per room, with a timeout**, so a stuck send cannot block it forever.
+  It also keeps messages in typed order.
 - **An unknown message from our own key came from another client.** Show it, as
   the user.
 - **Use River's timestamps**, except those in the future: an author can claim any
@@ -65,6 +64,7 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **A stream can miss changes or go silent**, when it starts (source) or when
   several people write at once (tested). So look again 2 seconds after the start
   or last activity, and every 10 seconds in silence.
+  Accepted: quick edits can briefly swap.
 - **Show `<encrypted>` until the key to a message arrives**, then the text.
 - **After each message and edit, check that River has it**, and show an error if
   not. riverctl reports success even for a message River dropped (tested). Never
@@ -74,7 +74,7 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Replay only what the client is missing.** A River room keeps its newest 100
   messages unless its owner sets another limit, so a long outage can lose some.
   Accepted.
-- **Slidge's archive has no time limit.** Slidge's is 7 days.
+- **Slidge's archive has no time limit**, instead of 7 days.
 - **A deletion only hides the message.** The local databases keep the text.
 - **Switching from the July version must not duplicate history.** Contacts change
   the sender id that jabber.el compares, so replayed old messages could be stored
