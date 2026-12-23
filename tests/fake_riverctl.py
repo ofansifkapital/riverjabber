@@ -231,7 +231,9 @@ class Room:
 
     def make_trouble(self, **trouble):
         """For example send="hang"; the next matching command takes it."""
-        self.trouble_path.write_text(json.dumps(trouble))
+        whole = self.trouble_path.with_suffix(f".{os.getpid()}")
+        whole.write_text(json.dumps(trouble))
+        whole.replace(self.trouble_path)  # so that nobody reads half of it
 
     def take_trouble(self, command):
         try:
@@ -240,7 +242,7 @@ class Room:
             return None
         found = trouble.pop(command, None)
         if found is not None:
-            self.trouble_path.write_text(json.dumps(trouble))
+            self.make_trouble(**trouble)
         return found
 
 
