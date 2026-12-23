@@ -1,8 +1,8 @@
 # Design
 
 What riverjabber is meant to be, and why. This describes the target; the tests
-show how much of it is built. When a decision changes, edit it here.
-Facts come from live tests or the upstream source on 2026-12-22, unless marked
+show how much of it is built.
+Facts come from live tests or upstream source on 2026-12-22, unless marked
 otherwise.
 
 ## Goals
@@ -11,7 +11,8 @@ otherwise.
   for Signal and Matrix. jabber.el is the client that matters most.
 - Never duplicate, lose, misdate or reorder a message. The user's local chat
   history is precious.
-- Stay spartan, minimal and manageable.
+- Support private rooms as well as public ones.
+- Stay spartan and manageable.
 
 ## How it works
 
