@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from .stand_in import Gateway
+from .stand_in import ClientRoom, Gateway, wait_for
 
 
 def ago(**time):
@@ -131,3 +131,57 @@ def test_messages_arrive_even_if_river_cannot_say_who_is_in_the_room(own_gateway
     own_gateway.start()
     room.enter()
     room.message("hello", 10)
+
+
+@pytest.fixture
+def changed(room, river):
+    """A room with a reply, edited messages and a deleted one, which the user left."""
+    lunch = river.write(river.owner, "Lunch?")
+    room.message("Lunch?")
+    river.do("edit", message_id=river.write(river.carol, "Yess", reply_to=lunch),
+             author=river.carol["key"], content="Yes")
+    oops = river.write(river.owner, "Oops")
+    room.message("Oops")
+    room.say("At onne")
+    time.sleep(1.5)  # so that the time of an edit is not that of the message
+    room.edit(room.message("At onne"), "At one")
+    assert wait_for(lambda: room.in_river("At one"))
+    for text in ("Lunch!", "Dinner?"):
+        river.do("edit", message_id=lunch, author=river.owner["key"], content=text)
+        room.message(text)
+    river.do("delete", message_id=oops, author=river.owner["key"])
+    assert wait_for(lambda: "Oops" not in room.texts())
+    assert [t.splitlines()[-1] for t in room.texts()] == ["Dinner?", "Yes", "At one"]
+    room.leave()
+    return room
+
+
+def enter_anew(room):
+    """The same room for a client that knows nothing yet."""
+    again = ClientRoom(room.client, room.river)
+    again.read_up_to = len(room.client.inbox)
+    return again
+
+
+def test_a_client_that_cannot_ask_the_archive_gets_each_message_as_it_is_now(changed):
+    """Profanity shows changes to older messages as new ones."""
+    database = sqlite3.connect(next(changed.client.gateway.home.rglob("slidge.sqlite")))
+    stored = database.execute("SELECT * FROM mam ORDER BY id").fetchall()
+    again = enter_anew(changed)
+    again.enter_like_profanity()
+    assert database.execute("SELECT * FROM mam ORDER BY id").fetchall() == stored
+    assert not again.edits_seen and not again.deletions_seen
+    assert len(again.messages) == len(changed.messages)
+    for new, old in zip(again.messages, changed.messages):
+        for what in ("id", "stanza", "nick", "person", "text", "reply_to"):
+            assert new[what] == old[what]
+        assert abs(new["when"] - old["when"]) < timedelta(seconds=1)
+
+
+def test_a_client_that_asks_the_archive_still_gets_every_change(changed):
+    """jabber.el and Gajim apply them, also to messages that they stored before."""
+    again = enter_anew(changed)
+    again.catch_up()
+    assert again.texts() == changed.texts()
+    assert {"At one", "Lunch!", "Dinner?"} <= set(again.edits_seen.values())
+    assert again.deletions_seen

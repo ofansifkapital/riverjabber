@@ -244,6 +244,7 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         Only an error if River does not have it: the user would send it again, and
         nothing shows them what arrived.
         """
+        earlier = self._session.sent_direct
         async with self.sending(SEND_TIMEOUT + 2 * CHECK_TIMEOUT):
             started, token = int(time.time()), None
             try:
@@ -262,15 +263,19 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
                 async with asyncio.timeout(CHECK_TIMEOUT):
                     threads = await self.direct_messages("--with", key)
             except (RiverError, TimeoutError):
-                if token:
-                    return token  # probably there
-                raise problem
+                if token is None:
+                    raise problem
+                earlier.add(token)
+                return token  # probably there
             for message in [m for t in threads for m in t["messages"]]:
+                found = message["purge_token"]
                 # riverctl knows the text of what it sent once it saw that succeed.
-                if message["purge_token"] == token or token is None and (
-                        message["body"] in (text, SENT_UNCONFIRMED)
+                if found == token or token is None and (
+                        message["direction"] == "outgoing" and found not in earlier
+                        and message["body"] in (text, SENT_UNCONFIRMED)
                         and message["timestamp_unix"] >= started):
-                    return message["purge_token"]
+                    earlier.add(found)
+                    return found
             raise problem
 
     async def is_in_river(self, message_id):
@@ -289,7 +294,7 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         echoes = []
         try:
             async with self.sending():
-                message_id = self.river_id(message_id)
+                message_id = self.river_id(self.archive.corrected_id(message_id))
                 echoes = self.expected_echoes(message_id)
                 echoes.append(text)
                 await self.message("edit", message_id, text)
@@ -305,6 +310,14 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
                     message_id, self.archive.newest_text(message_id),
                     reply_to=self.quote("reply" in old[-1] and old[-1]["reply"]["id"]))
             raise
+
+    async def echo(self, message, message_id=None, replace=None):
+        """Store and repeat what the user wrote. A correction names the message itself."""
+        if replace:
+            original = self.archive.corrected_id(message["replace"]["id"])
+            message["replace"]["id"] = original
+            replace = self.river_id(original)
+        return await super().echo(message, message_id, replace=replace)
 
     async def on_react(self, message_id, emojis, thread=None):
         user = self.participants.get_user()
@@ -406,6 +419,7 @@ class RiverSession(BaseSession[RiverContacts, RiverRooms]):
         super().__init__(user)
         self.echoes = {}  # see expected_echoes
         self.room_locks = defaultdict(asyncio.Lock)
+        self.sent_direct = set()  # ids of direct messages, not to take one for another
 
     async def riverctl(self, *arguments):
         return await riverctl(self.user_jid.bare, *arguments)

@@ -353,6 +353,13 @@ class ClientRoom:
             raise Broken("could not enter the room")
         self.catch_up()
 
+    def enter_like_profanity(self):
+        """Enter without a word on history, and return the texts that come with it."""
+        self.client.send("presence", f"{self.address}/{self.nick}", f"<x xmlns='{NS['muc']}'/>")
+        assert wait_for(lambda: self.update().inside, 10)
+        self.client.ask(self.address, f"<query xmlns='{NS['disco']}'/>")  # after the history
+        return self.texts()
+
     def leave(self):
         self.client.send("presence", f"{self.address}/{self.nick}", type="unavailable")
         self.client.ask(self.address, f"<query xmlns='{NS['disco']}'/>")  # it has seen that

@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from .stand_in import wait_for
+from .stand_in import NS, wait_for
 
 
 def test_someones_edit_changes_the_original_message(room, river):
@@ -126,3 +126,25 @@ def test_an_edit_to_nothing_changes_nothing(room, river):
     time.sleep(3)  # the gateway looks after 2 seconds
     assert not room.edits_seen
     assert room.texts() == ["hello"]
+
+
+def test_a_correction_can_name_the_correction_before_it(room, river):
+    """As Profanity does, though the standard wants the original."""
+    first = room.say("one")
+    last = first["stanza"]
+    for text in ("two", "three", "four"):
+        number = f"{text}-{last}"
+        room.client.send(
+            "message", room.address,
+            f"<origin-id xmlns='{NS['sid']}' id='{number}'/><body>{text}</body>"
+            f"<replace xmlns='{NS['correct']}' id='{last}'/>", type="groupchat", id=number)
+        assert wait_for(lambda: room.in_river(text))
+        last = number
+    room.settle()
+    assert room.texts() == ["four"]
+    assert list(room.edits_seen.values()) == ["two", "three", "four"]
+    river.make_trouble(edit="refuse")
+    room.post(f"<body>five</body><replace xmlns='{NS['correct']}' id='{last}'/>")
+    assert wait_for(lambda: list(room.update().edits_seen.values())[3:] == ["four"])
+    river.do("delete", message_id=first["id"], author=room.me["key"])
+    assert wait_for(lambda: not room.texts())
