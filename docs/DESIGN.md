@@ -78,12 +78,11 @@ Slidge's database in `slidge/`.
   one by its author and a newer one by anyone (by time and arrival), and the room's settings are unchanged
   since. Age, bans and limits take the oldest first; the list can be out of date
   (source). Accepted: some missed deletions stay unnoticed.
-- **Switching from the July version must not duplicate history.** Sender ids
-  changed, so replay could store old messages again (not seen). First remove the old
-  River chats from a copy of `jabber.db`; if the user keeps them, start without
-  replay. Steps: close Emacs, back up, list the exact chats, get approval, delete
-  with `jabber-db-delete-peer-messages`, check that every other message is
-  unchanged, then swap the copy in and keep the backup.
+- **Leaving the July version is a clean break.** Rename its
+  `~/.local/share/riverjabber/`, or the new version opens its database (source).
+  Then use a new XMPP account with new River identities: jabber.el keeps the chats
+  of each account apart (source), so the old ones stay as they are. Back up
+  `jabber.db`, try it on a copy first, and keep the old keys.
 - **A stream that stops must not lose or repeat messages.** Kill the old
   `riverctl` before starting another, replay by id, and skip a line that keeps
   failing.

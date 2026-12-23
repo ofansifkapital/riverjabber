@@ -17,10 +17,23 @@ editing, deleting, replying and reacting, in public and private rooms, and for
 direct messages.  It is still young: it was tested with jabber.el, Gajim and
 Profanity only.
 
-*If you still have riverjabber from July 2026, do not upgrade yet:* your
-client could store old River messages a second time.  Your River keys from
-then are in =~/.local/share/riverjabber/= itself, and are not used now.  Do
-not delete them.
+*If you still have riverjabber from July 2026, start afresh.*  Both versions use the
+same folder, and the new one must not open the old database.  Before you install:
+
+1. Stop the old version, and rename its folder.  Do not delete it: your old River
+   keys are in it.
+
+   #+begin_src shell
+   systemctl --user disable --now riverjabber prosody
+   mv ~/.local/share/riverjabber ~/.local/share/riverjabber-july
+   #+end_src
+
+2. Back up the chat history of your XMPP client.
+3. Later, make an XMPP account with a new name, and turn the old one off in your
+   client.  Your old chats stay under the old account.  Enter your rooms with new
+   invitations: in River you are then a new person.
+
+Nobody has tried this yet.
 
 * Installation
 
@@ -52,8 +65,9 @@ You need Debian 13, a running [[https://freenet.org/][Freenet]] node, and [[http
    systemctl --user enable --now prosody riverjabber
    #+end_src
 
-4. Make an XMPP account.  Its name becomes your nickname in River.  This
-   asks for a password:
+4. Make an XMPP account.  Its name becomes your nickname in River.  If you use
+   River from several places, a name like =alice-emacs= shows which one it is.
+   This asks for a password:
 
    #+begin_src shell
    prosodyctl --config ~/.config/prosody/prosody.cfg.lua adduser alice@localhost
