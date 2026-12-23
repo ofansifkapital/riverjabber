@@ -131,6 +131,9 @@ def show(room, event):
         room.person(*author).react(message_id, event["reactions"])
         return
 
+    if not event["content"]:
+        return  # XMPP has no empty messages, so Slidge would not remember it
+
     first_text = room.first_text(message_id)
     known = first_text is not None
     # riverctl does not call it edited when a message becomes readable.
