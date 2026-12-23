@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from .stand_in import Gateway
+from .stand_in import ClientRoom, Gateway, wait_for
 
 
 def ago(**time):
@@ -131,3 +131,29 @@ def test_messages_arrive_even_if_river_cannot_say_who_is_in_the_room(own_gateway
     own_gateway.start()
     room.enter()
     room.message("hello", 10)
+
+
+def test_a_client_that_cannot_ask_the_archive_gets_each_message_as_it_is_now(room, river):
+    """Profanity shows changes to older messages as new ones."""
+    first = river.write(river.owner, "Lunch?")
+    room.message("Lunch?")
+    oops = river.write(river.owner, "Oops")
+    room.message("Oops")
+    mine = room.say("Yess")
+    room.edit(mine, "Yes")
+    assert wait_for(lambda: room.in_river("Yes"))
+    river.write(river.owner, "At one", reply_to=first)
+    sent = {m["text"]: m["when"] for m in room.update().messages}
+    assert wait_for(lambda: len(room.texts()) == 4)
+    for text in ("Lunch!", "Dinner?"):
+        river.do("edit", message_id=first, author=river.owner["key"], content=text)
+        assert wait_for(lambda: text in room.texts())
+    river.do("delete", message_id=oops, author=river.owner["key"])
+    assert wait_for(lambda: "Oops" not in room.texts())
+    room.leave()
+    again = ClientRoom(room.client, river)
+    again.read_up_to = len(room.client.inbox)
+    texts = again.enter_like_profanity()
+    assert [t.splitlines()[-1] for t in texts] == ["Dinner?", "Yes", "At one"]
+    assert abs(again.message("Dinner?")["when"] - sent["Lunch?"]) < timedelta(seconds=1)
+    assert not again.edits_seen and not again.deletions_seen

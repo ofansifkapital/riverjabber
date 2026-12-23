@@ -1,6 +1,8 @@
 """Slidge's message archive, read in the order in which messages arrived."""
 
+import re
 from datetime import UTC, timedelta
+from xml.etree import ElementTree
 
 from slidge.db.models import ArchivedMessage
 from slidge.room.archive import MessageArchive
@@ -10,6 +12,8 @@ from slixmpp.exceptions import XMPPError
 from sqlalchemy import func, or_, select
 
 from .settings import SEND_TIMEOUT
+
+RETRACT = "urn:xmpp:message-retract:1"
 
 
 class Archive(MessageArchive):
@@ -24,7 +28,10 @@ class Archive(MessageArchive):
         self.new_session = store.session
 
     def get_all(self, start_date=None, end_date=None, before_id=None, after_id=None,
-                ids=(), last_page_n=None, author_resource=None, flip=False):
+                ids=(), last_page_n=None, author_resource=None, flip=None):
+        if flip is None:  # Slidge names it only for clients that ask the archive
+            yield from self.up_to_date(start_date, last_page_n)
+            return
         message = ArchivedMessage
         query = select(message).where(message.room_id == self.room.id)
         with self.new_session() as orm:
@@ -54,6 +61,30 @@ class Archive(MessageArchive):
             else:
                 yield from orm.scalars(
                     query.order_by(message.id.desc() if flip else message.id))
+
+    def up_to_date(self, start_date, last_page_n):
+        """Messages as they are now, for clients that cannot ask the archive.
+
+        Profanity, for one, shows a change to an older message as a new message.
+        """
+        messages, names = {}, {}
+        query = select(ArchivedMessage).where(ArchivedMessage.room_id == self.room.id)
+        if start_date is not None:
+            query = query.where(ArchivedMessage.timestamp >= start_date)
+        # No autoflush: what changes here must not reach the database.
+        with self.new_session() as orm, orm.no_autoflush:
+            for m in orm.scalars(query.order_by(ArchivedMessage.id)):
+                if m.legacy_id is not None:
+                    messages[m.legacy_id] = m
+                    names[m.legacy_id] = names[m.origin_id or m.legacy_id] = m.legacy_id
+                elif change := re.search("<replace [^>]*>", m.payload or ""):
+                    changed = names.get(ElementTree.fromstring(change[0]).get("id"))
+                    if RETRACT in m.payload:
+                        messages.pop(changed, None)
+                    elif changed in messages:
+                        messages[changed].body = m.body
+                        messages[changed].payload = m.payload.replace(change[0], "")
+            yield from list(messages.values())[-last_page_n if last_page_n else None:]
 
     def versions(self, message_id):
         """A River message and then its edits, as XMPP. Empty if we do not have it."""
@@ -120,7 +151,7 @@ class Archive(MessageArchive):
                 if older and newer:
                     found.append((m.legacy_id, m.occupant_id, m.id))
             deletions = found and list(orm.scalars(select(message.payload).where(
-                *recent, message.payload.contains("urn:xmpp:message-retract:1"))))
+                *recent, message.payload.contains(RETRACT))))
             return [f for f in found if not any(f'"{f[0]}"' in d for d in deletions)]
 
     def is_deleted(self, message_id):
@@ -128,7 +159,7 @@ class Archive(MessageArchive):
         with self.new_session() as orm:
             return orm.scalar(select(message.id).where(
                 message.room_id == self.room.id,
-                message.payload.contains("urn:xmpp:message-retract:1"),
+                message.payload.contains(RETRACT),
                 message.payload.contains(f'"{message_id}"')).limit(1)) is not None
 
     def reactions(self, message_ids=None, occupant_id=None):
