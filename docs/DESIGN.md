@@ -37,12 +37,14 @@ each XMPP account, and Slidge's database in `slidge/`.
   riverjabber gives every account its own folder and always picks the right one.
 - **Using a new invitation for each account is the user's job.** An invitation
   holds the new member's key, so accounts that share one become the same person
-  (tested). The README warns about it; the gateway does not check.
+  (tested). The gateway does not check.
+- **Using each River identity in one place is the user's job too**: the web UI or one
+  XMPP client. Another device gets its own identity.
 - **Separate identities are not anonymity.** They share one Freenet node. The user
   accepts this, and uses separate qubes when anonymity matters.
 - **A separate process, not a Prosody module**, so each restarts on its own.
 - **Slidge does the XMPP work.** Earlier versions without it needed far more
-  code or more daemons.
+  code or daemons.
 - **The settings module must not be named `config`**: Slidge would read it as its
   own options.
 - **Get a room's real key from `riverctl room list`.** River keys are
@@ -81,7 +83,7 @@ each XMPP account, and Slidge's database in `slidge/`.
   keep the text.
 - **Switching from the July version must not duplicate history.** Contacts change
   the sender id that jabber.el compares, so replayed old messages could be stored
-  again (read in the source, not seen). Remove the old River chats from a copy of
+  again (not seen). Remove the old River chats from a copy of
   `jabber.db` first; replay is then safe. If the user
   keeps them, start without replay. Steps: close Emacs, back up, list the exact
   chats, get approval, delete with `jabber-db-delete-peer-messages`, check that
@@ -132,8 +134,7 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Never purge a DM by ourselves.**
 - **Accepted limits:** no edits, reactions or deletions. River refuses people who
   left or have no post-quantum key. It keeps the newest 100 each way per pair, and
-  300 per room by default. DMs that arrive while every client is offline reach only
-  the first to connect.
+  300 per room by default.
 
 ### Commands
 

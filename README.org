@@ -68,9 +68,14 @@ You need Debian 13, a running [[https://freenet.org/][Freenet]] node, and [[http
 
 To be someone else in River, make another XMPP account and repeat steps 4
 and 5 *with a new invitation*.  An invitation contains the new member's key:
-two accounts that use the same one are the same person.  Each account has its own River identities, in a folder with its
-address in =~/.local/share/riverjabber/=.  Back these folders up: River cannot
-give you a lost identity again.
+two accounts that use the same one are the same person.
+
+Use each account in one XMPP client only, and do not use its River identity in
+the River web app as well.  For another device, make another account.
+
+Each account has its own River identities, in a folder with its address in
+=~/.local/share/riverjabber/=.  Back these folders up: River cannot give you a
+lost identity again.
 
 If something does not work, read the log with
 =journalctl --user -u riverjabber=.  While Freenet is not running, the
