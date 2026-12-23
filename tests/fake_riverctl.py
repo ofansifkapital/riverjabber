@@ -17,6 +17,7 @@ from pathlib import Path
 
 ALPHABET = string.ascii_uppercase + "234567"
 JOINED = "joined the room"
+UNREADABLE = "<encrypted>"  # what riverctl shows before it has the key
 
 
 def random_text(length, letters=string.ascii_letters + "123456789"):
@@ -44,6 +45,7 @@ class State:
         self.private = False
         self.members = {}
         self.known = {}  # everyone who was ever a member
+        self.banned = []
         self.messages = {}
 
     def apply(self, change):
@@ -70,6 +72,12 @@ class State:
             "provisional": False, "reason": "pruned",
         }]
 
+    def on_ban(self, key):
+        [line] = self.on_drop(key)
+        self.banned.append(line["member"])
+        self.messages = {i: m for i, m in self.messages.items() if m.get("author") != key}
+        return [{**line, "reason": "banned"}]
+
     def on_rename(self, key, nickname):
         person = self.members[key]
         previous = person["nickname"]
@@ -80,12 +88,17 @@ class State:
             "nickname": nickname,
         }]
 
-    def on_message(self, message_id, author, content, timestamp, reply_to=None):
+    def on_message(self, message_id, author, content, timestamp, reply_to=None, locked=False):
         self.messages[message_id] = {
             "author": author, "content": content, "timestamp": timestamp,
-            "reply_to": reply_to, "edited": False, "reactors": {},
+            "reply_to": reply_to, "edited": False, "reactors": {}, "locked": locked,
         }
         return [self.line("message", message_id)]
+
+    def on_lock(self, message_id, locked):
+        """The key to a message arrives, or is lost. riverctl calls that an edit."""
+        self.messages[message_id]["locked"] = locked
+        return [self.line("edit", message_id)]
 
     def on_edit(self, message_id, author, content):
         message = self.messages.get(message_id)
@@ -157,6 +170,8 @@ class State:
         if kind != "reaction":
             line.update(content=message["content"], edited=message["edited"],
                         mentions=[], reply_to=self.quote(message["reply_to"]))
+            if message["locked"]:
+                line.update(content=UNREADABLE, reply_to=None)
         if kind:
             line.update(type=kind, room=self.key)
         return line
@@ -194,10 +209,10 @@ class Room:
             state.apply(change)
         return state
 
-    def write(self, person, content, timestamp=None, reply_to=None):
+    def write(self, person, content, timestamp=None, reply_to=None, locked=False):
         message_id = str(random.randint(-2**63, 2**63 - 1))
         self.do("message", message_id=message_id, author=person["key"], content=content,
-                timestamp=timestamp or now(), reply_to=reply_to)
+                timestamp=timestamp or now(), reply_to=reply_to, locked=locked)
         return message_id
 
     def write_garbage(self):
@@ -376,6 +391,8 @@ def main():
             time.sleep(60)
         if trouble == "slow":
             time.sleep(0.5)
+        if me["id"] in room.state().banned:
+            fail("You are banned from this room, so the room would drop this message.")
         reply_to = words[1] if command == "message reply" else None
         message_id = room.write(me, words[-1], reply_to=reply_to)
         if trouble == "fail but land":
@@ -401,6 +418,9 @@ def main():
         print(json.dumps([{"member_id": p["id"], "nickname": p["nickname"],
                            "verifying_key": p["key"], "invited_by": None}
                           for p in room.state().members.values()]))
+    elif command == "debug bans":
+        print(json.dumps([{"banned_user_id": i, "enforcement": "enforcing"}
+                          for i in room.state().banned]))
     elif command == "room leave":
         del mine[key]
         mine_path.write_text(json.dumps({"rooms": mine}))
