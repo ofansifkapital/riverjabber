@@ -19,8 +19,8 @@ River (Freenet node) <-> riverctl <-> riverjabber (Slidge) <-> Prosody <-> clien
 ```
 
 riverjabber runs one long `riverctl message stream` per room to receive, and one
-short command per action. The streams start with the gateway, so the archive fills
-even while no client is connected.
+short command per action. The streams start with the gateway, so the archive always
+fills.
 Everything is stored under `~/.local/share/riverjabber/`: a `riverctl` folder for
 each XMPP account, and Slidge's database in `slidge/`.
 
@@ -59,23 +59,25 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Use River's timestamps**, except those in the future: an author can claim any
   time (tested).
 - **Clients catch up by arrival, not by time.** River can deliver an old message
-  late (tested). Slidge would skip it if the client already had a newer one, so we
-  read its archive in another order.
+  late (tested). Slidge would skip it if the client had a newer one, so we read
+  its archive in another order.
 - **A stream can miss changes or go silent**, when it starts (source) or when
   several people write at once (tested). So look again 2 seconds after the start
   or last activity, and every 10 seconds in silence.
   Accepted: quick edits can briefly swap.
 - **Show `<encrypted>` until the key to a message arrives**, then the text.
-- **After each message and edit, check that River has it**, and show an error if
-  not. riverctl reports success even for a message River dropped (tested). Never
-  send it again by ourselves: that could post it twice.
-- **Undo an edit that failed** by sending the old text again, because jabber.el
-  does not.
+- **After each message, edit and deletion, check River**, and show an error if it
+  failed. riverctl reports success even if River dropped it (tested). Never
+  send it again: it could appear twice.
+- **Undo an edit that failed** by sending the old text: jabber.el does not.
 - **Replay only what the client is missing.** A River room keeps its newest 100
   messages unless its owner sets another limit, so a long outage can lose some.
   Accepted.
 - **Slidge's archive has no time limit**, instead of 7 days.
-- **A deletion only hides the message.** The local databases keep the text.
+- **A deletion only hides the message**, and all its edits, or Gajim keeps showing
+  it. The local databases keep the text.
+- **A message missing from River's list is deleted only if** an older one by its
+  author stays. Age, bans and limits take the oldest first.
 - **Switching from the July version must not duplicate history.** Contacts change
   the sender id that jabber.el compares, so replayed old messages could be stored
   again (not seen). Remove the old River chats from a copy of
@@ -85,7 +87,7 @@ each XMPP account, and Slidge's database in `slidge/`.
   every other message is unchanged, then swap the copy in and keep the backup.
 - **A stream that stops must not lose or repeat messages.** Kill the old
   `riverctl` before starting another, replay by id, and skip a line that keeps
-  failing. Log the exit status and stderr.
+  failing.
 - **Pass `--` before message text**, which can start with a dash.
 
 ### People
@@ -132,8 +134,8 @@ each XMPP account, and Slidge's database in `slidge/`.
 
 ### Commands
 
-- **Names follow riverctl, with dashes for spaces**: `room-list`, `room-create`,
-  `invite-accept`, `dm-invite`. Slidge reads only the first word as the command.
+- **Names follow riverctl, with dashes for spaces**, such as `room-list`. Slidge
+  reads only the first word.
 - **`room-create-private` makes no room.** It points to the web app, and says why.
 - **If a step fails, show the exact riverctl command** to run by hand, including
   the account's folder.
@@ -141,16 +143,14 @@ each XMPP account, and Slidge's database in `slidge/`.
 ### Testing
 
 - **The tests are the feature list.** Each expected behaviour has one, named in
-  plain words and written before the code. Until it works it is marked as expected
-  to fail (`xfail`, strict).
-- **Two layers.** Quick automated tests start the real gateway between a fake
-  `riverctl` and a stand-in XMPP server, so they outlive a Slidge upgrade. The lab
-  runs the real chain: a private Prosody, a separate jabber.el and the gateway,
-  with throwaway River identities. It never touches the user's accounts or history.
-- **The fake is not evidence.** How River behaves is checked on the
-  real chain, and replies from both jabber.el and Profanity.
+  plain words and written before the code. Until it works it is marked `xfail`.
+- **Two layers.** Quick tests start the real gateway between a fake `riverctl` and
+  stand-in XMPP server, so they outlive a Slidge upgrade. The lab runs the real
+  chain: a private Prosody, the gateway and clients, with throwaway River
+  identities. It never touches the user's accounts or history. Its data is never committed.
+- **The lab uses jabber.el, Gajim and Profanity**, because clients differ.
+- **The fake is not evidence.** River's behaviour is checked on the real chain.
 - **Large tests use a local-only Freenet node**, small ones the real network.
-- **The lab's setup script lives in the repository**; its keys and data do not.
 
 ### Rooms
 
@@ -163,12 +163,13 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Closing a chat never leaves the River room**; only `leave-group` does.
 - **Everyone has their real role.** River's owner is the owner; everyone else is an
   ordinary participant who can write.
-- **Hide the notice that a room exposes your address** (status code 100). Slidge
-  sends it because members have contact addresses, but River never shows yours.
+- **Hide the notice that a room exposes your address** (status code 100). River
+  never shows it.
 - **Keep River's "joined the room" messages** beside the client's own notices,
   which are not stored.
 - **Replies use the XMPP standard, XEP-0461**, in both directions, through
-  Slidge and `riverctl message reply`.
+  Slidge and `riverctl message reply`. If River lost the original, send the
+  quote as text, unless it was deleted.
 
 ## Wanted later
 

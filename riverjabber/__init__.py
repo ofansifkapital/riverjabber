@@ -7,6 +7,8 @@ from contextlib import asynccontextmanager
 
 from slidge import BaseGateway, BaseSession, global_config
 from slidge.room import LegacyBookmarks, LegacyRoom, RoomType
+from slidge.util.types import MessageReference
+from slidge.util.util import recover_replaced_legacy_msg_id as original_id
 from slidge.util.util import remove_emoji_variation_selector_16 as bare
 from slixmpp.exceptions import XMPPError
 
@@ -14,7 +16,8 @@ from .archive import Archive
 from .commands import InviteAccept, RoomList
 from .people import RiverContacts, RiverParticipant, contact_id, picker_spelling
 from .riverctl import RiverError, riverctl
-from .settings import CHECK_TIMEOUT, INITIAL_MESSAGES, RECONNECT_DELAY, SEND_TIMEOUT
+from .settings import (
+    CHECK_TIMEOUT, INITIAL_MESSAGES, QUOTE_LENGTH, RECONNECT_DELAY, SEND_TIMEOUT)
 from .stream import follow
 
 log = logging.getLogger(__name__)
@@ -50,6 +53,19 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         with store.session() as orm:
             return store.id_map.get_legacy(
                 orm, self._stored.id, message_id, group=True, origin=True) or message_id
+
+    def quote(self, message_id):
+        """What a reply to this message starts with, or None if we do not have it."""
+        versions = self.archive.versions(message_id) if message_id else []
+        if not versions:
+            return None
+        text = self.archive.newest_text(message_id)
+        if len(text) > QUOTE_LENGTH:
+            text = text[:QUOTE_LENGTH] + "..."
+        name = versions[-1]["from"].resource
+        author = name and (self.participants.get_by_resource(name)
+                           or self.participants.create(name, temp=True))
+        return MessageReference(message_id, author or None, text)
 
     def person(self, member_id, nickname, key):
         """The participant for a River member, under their current nickname."""
@@ -91,6 +107,9 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
     async def members(self):
         """The people River lists now."""
         return await self._session.riverctl("member", "list", "--", self.key)
+
+    async def config(self):
+        return await self._session.riverctl("debug", "config", "--", self.key)
 
     @property
     def banned(self):
@@ -153,7 +172,7 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         if message.replace:
             return await self.edit(message.replace, text)
         async with self.sending():
-            message_id = (await self.message("send", text))["message_id"]
+            message_id = (await self.send(text, message.reply))["message_id"]
             try:
                 async with asyncio.timeout(CHECK_TIMEOUT):
                     kept = await self.is_in_river(message_id)
@@ -164,9 +183,24 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         # Slidge stores the message under this id before the stream can go on.
         return message_id
 
+    async def send(self, text, reply):
+        original = reply and self.river_id(original_id(reply.msg_id))
+        if not reply or self.archive.is_deleted(original):  # do not repeat what it said
+            return await self.message("send", text)
+        try:
+            return await self.message("reply", original, text)
+        except RiverError as error:
+            if "Target message not found" not in error.reason:
+                raise
+        return await self.message("send", (reply.fallback or "") + text)
+
     async def is_in_river(self, message_id):
         """riverctl also reports success for a message that River does not have."""
-        return any(m["message_id"] == message_id for m in await self.newest_messages())
+        return await self.find(message_id) is not None
+
+    async def find(self, message_id):
+        return next((m for m in await self.newest_messages()
+                     if m["message_id"] == message_id), None)
 
     def expected_echoes(self, message_id):
         """The user's edits of a message that River's stream has yet to repeat."""
@@ -186,16 +220,18 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
             if text in echoes:
                 echoes.remove(text)
             # The client already shows the new text, and does not undo that by itself.
-            if old_text := self.archive.newest_text(message_id):
-                self.participants.get_user().correct(message_id, old_text)
+            old = self.archive.versions(message_id)
+            if old and not self.archive.is_deleted(message_id):
+                self.participants.get_user().correct(
+                    message_id, self.archive.newest_text(message_id),
+                    reply_to=self.quote("reply" in old[-1] and old[-1]["reply"]["id"]))
             raise
 
     async def on_react(self, message_id, emojis, thread=None):
         user = self.participants.get_user()
         try:
             async with self.sending():
-                message = next((m for m in await self.newest_messages()
-                                if m["message_id"] == message_id), None)
+                message = await self.find(message_id)
                 if message is None:
                     raise XMPPError("item-not-found", "River no longer has this message.")
                 my_id = self.extra_attributes["me"]["member_id"]
@@ -210,6 +246,34 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
             sent = self.archive.reactions([message_id]).get(message_id, {})
             user.react(message_id, sent.get(user.occupant_id, ()))
             raise
+
+    async def on_retract(self, message_id, thread=None):
+        """Delete a message, as Gajim asks for it."""
+        async with self.sending():
+            message_id = self.river_id(original_id(message_id))
+            if self.archive.is_deleted(message_id):
+                return  # Gajim asks again for each edit
+            message = await self.find(message_id)
+            if message is None:
+                raise XMPPError("item-not-found", "River no longer has this message.")
+            # River would ignore it, but still keep it in place of a message.
+            if not self.is_me(message["author_verifying_key"]):
+                raise XMPPError("forbidden", "You can delete only your own messages.")
+            await self.message("delete", message_id)
+            if await self.is_in_river(message_id):
+                raise XMPPError("undefined-condition", "River did not delete this message.")
+            self.hide(message_id, self.participants.get_user())
+
+    async def on_moderate(self, message_id, reason=None):
+        """Delete a message, as jabber.el asks for it."""
+        await self.on_retract(message_id)
+
+    def hide(self, message_id, author):
+        """Tell the clients that a message is deleted, if we have not yet."""
+        if not self.archive.is_deleted(message_id):
+            # Gajim keeps showing a message until all its versions are deleted.
+            for version in self.archive.versions(message_id):
+                author.retract(version["stanza_id"]["id"])
 
     async def on_leave(self):
         async with self.sending():

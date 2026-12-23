@@ -3,20 +3,19 @@
 import asyncio
 import json
 import logging
-import re
 from collections import defaultdict
 from datetime import UTC, datetime
 from subprocess import PIPE
-from textwrap import indent
 
 from slidge.util.util import remove_emoji_variation_selector_16 as bare
 
 from .riverctl import command, parse
-from .settings import INITIAL_MESSAGES, LOOK_INTERVAL, QUIET_DELAY, RECONNECT_DELAY
+from .settings import (
+    INITIAL_MESSAGES, LOOK_INTERVAL, QUIET_DELAY, RECONNECT_DELAY, SIZE_MARGIN)
 
 log = logging.getLogger(__name__)
 
-EVENTS = "messages,reactions,members,nicknames"
+EVENTS = "messages,reactions,deletes,members,nicknames"
 UNREADABLE = "<encrypted>"  # riverctl's text for a message it has no key for, yet
 
 
@@ -99,7 +98,32 @@ async def look_at_messages(session, room_id):
         messages = await room.newest_messages()
         for message in messages:
             deliver_listed(session, room_id, message)
+        await hide_deleted(session.rooms.get(room_id), messages)
         show_reactions(session.rooms.get(room_id), messages)
+
+
+async def hide_deleted(room, messages):
+    """Hide messages that are gone from River while it has an older one by their author.
+
+    River drops someone's oldest messages first: those that are too old, those of a
+    newcomer who writes many, and all of someone who was banned and came back.
+    """
+    first = {}
+    for message in messages:
+        first.setdefault(message["author_verifying_key"], message)
+    first.pop(None, None)  # those who left
+    oldest = {}
+    for key, message in first.items():
+        person = room.person(message["author"], message["nickname"], key)
+        oldest[person.occupant_id] = time_of(message), person
+    gone = room.archive.gone({m["message_id"] for m in messages},
+                             {who: when for who, (when, _) in oldest.items()})
+    if gone:
+        limit = (await room.config())["max_message_size"]
+        for message_id, who, text in gone:
+            # River also drops what is above the room's limit, which can change.
+            if len(text.encode()) + SIZE_MARGIN <= limit:
+                room.hide(message_id, oldest[who][1])
 
 
 def deliver_listed(session, room_id, message):
@@ -134,6 +158,11 @@ def show(room, event):
     if kind == "reaction":
         return  # the next look shows it; this event can be old, or lack a key
 
+    if kind == "delete":
+        room.hide(message_id, room.person(
+            event["author"], event["nickname"], event["author_verifying_key"]))
+        return
+
     if not event["content"]:
         return  # XMPP has no empty messages, so Slidge would not remember it
 
@@ -147,16 +176,14 @@ def show(room, event):
         return  # keep the text we have
     person = room.person(event["author"], event["nickname"], event["author_verifying_key"])
     text = event["content"]
-    if event["reply_to"]:
-        quote = indent(event["reply_to"]["preview"], "> ", lambda line: True)
-        text = f"{quote}\n\n{text}"
+    reply_to = room.quote(event["reply_to"] and event["reply_to"]["message_id"])
     if known:
-        person.correct(message_id, text)
+        person.correct(message_id, text, reply_to=reply_to)
     elif text == "joined the room":
         room.get_system_participant().send_text(
             f"{person.nickname}: {text}", message_id, when=time_of(event))
     else:
-        person.send_text(text, message_id, when=time_of(event))
+        person.send_text(text, message_id, when=time_of(event), reply_to=reply_to)
 
 
 def is_shown(room, event):
@@ -167,11 +194,7 @@ def is_shown(room, event):
         del echoes[:echoes.index(content) + 1]  # riverctl can skip some
         if echoes:
             return True  # and a newer edit, which is still to come
-    shown = [room.archive.newest_text(message_id)]
-    if event["type"] == "message":
-        # A replay, not a new edit. Its quote changes when the original does.
-        shown.append(re.sub(r"\A(> .*\n)+\n", "", shown[0]))
-    return content.strip() in [text.strip() for text in shown]
+    return content.strip() == room.archive.newest_text(message_id).strip()
 
 
 def show_reactions(room, messages):

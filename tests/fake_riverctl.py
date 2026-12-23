@@ -47,6 +47,7 @@ class State:
         self.known = {}  # everyone who was ever a member
         self.bans = []  # as `debug bans` lists them
         self.messages = {}
+        self.max_message_size = 1000
 
     def apply(self, change):
         return getattr(self, "on_" + change["do"])(**change["with"])
@@ -120,6 +121,13 @@ class State:
 
     def on_prune(self, message_id):
         del self.messages[message_id]  # a room keeps only its newest messages
+        return []
+
+    def on_resize(self, max_message_size):
+        """The owner sets a new limit, and River drops the messages above it."""
+        self.max_message_size = max_message_size
+        self.messages = {i: m for i, m in self.messages.items()
+                         if len(m["content"].encode()) <= max_message_size}
         return []
 
     def on_react(self, message_id, author, emoji):
@@ -395,6 +403,10 @@ def main():
     if trouble in ("refuse", "keep refusing"):
         fail("The room refused it")
 
+    if command in ("message reply", "message edit", "message delete") \
+            and not words[1].lstrip("-").isdigit():
+        fail("Invalid message ID (expected integer): invalid digit found in string")
+
     if command == "message stream":
         kinds = options.get("--events", "messages,reactions,deletes").split(",")
         stream(room, int(options.get("--initial-messages", 0)),
@@ -418,6 +430,9 @@ def main():
         if trouble == "lose":
             return success(message_id="123")  # River does this in a busy, full room
         reply_to = words[1] if command == "message reply" else None
+        if reply_to and reply_to not in room.state().messages:
+            fail("Target message not found in recent messages. "
+                 "Cannot reply to expired messages via CLI.")
         message_id = room.write(me, words[-1], reply_to=reply_to)
         if trouble == "fail but land":
             fail("Timed out waiting for the node")
@@ -425,8 +440,6 @@ def main():
             time.sleep(0.4)
         success(message_id=message_id)
     elif command == "message edit":
-        if not words[1].lstrip("-").isdigit():
-            fail("Invalid message ID (expected integer): invalid digit found in string")
         room.do("edit", message_id=words[1], author=me["key"], content=words[2])
         success(action="edit")
     elif command == "message delete":
@@ -442,6 +455,8 @@ def main():
                           for p in room.state().members.values()]))
     elif command == "debug bans":
         print(json.dumps(room.state().bans))
+    elif command == "debug config":
+        print(json.dumps({"max_message_size": room.state().max_message_size}))
     elif command == "room leave":
         del mine[key]
         mine_path.write_text(json.dumps({"rooms": mine}))

@@ -25,10 +25,11 @@ def test_an_unreadable_message_gets_its_text_when_the_key_arrives(room, river):
 
 def test_an_unreadable_reply_gets_its_quote_when_the_key_arrives(room, river):
     question = river.write(river.owner, "Tea or coffee?")
+    bob = room.message("Tea or coffee?")["nick"]
     number = river.write(river.carol, "Tea", reply_to=question, locked=True)
     room.message(UNREADABLE)
     river.do("lock", message_id=number, locked=False)
-    room.message("> Tea or coffee?\n\nTea")
+    room.message(f"> {bob}:\n> Tea or coffee?\nTea")
 
 
 def test_a_key_that_arrives_while_the_gateway_is_off_works_too(own_gateway):
