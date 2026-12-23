@@ -98,13 +98,14 @@ each XMPP account, and Slidge's database in `slidge/`.
 
 - **A person is their full verifying key**, never a nickname. One person in two
   rooms normally has two keys and appears as two people. Never link them.
-- **Names are always `nickname.XXXXXXXX`**, with River's member id, and that
-  includes the user's own name. Nicknames get reused, and the history must show
-  the difference. The id is only 40 bits and
-  can be forged, so code compares full keys.
+- **Names are always `nickname.XXXXXXXX`**, with River's member id, the user's own
+  included. Nicknames get reused, and the history must show the difference. The id
+  is only 40 bits and can be forged, so code compares full keys.
+- **A person's address is `xxxxxxxx.fullkey`**, in lowercase; a room's is its key
+  alone. An owner's key is also the room's (tested), so people need a marker. The
+  member id only helps recognise them.
 - **Every member is an XMPP contact but is never added to the roster**
-  (`is_friend` stays off, as in matridge). slidgnal fills the roster with
-  strangers, and the user dislikes that.
+  (`is_friend` stays off). The user dislikes how slidgnal fills it with strangers.
 - **Room addresses must never become contacts.** Clients query them before
   joining, which once broke room names. Accept only known River members.
 
@@ -115,7 +116,7 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **To change reactions, compare with River's current set** and send only the
   difference.
 - **Reactions older than the stream** get their names from one `message list`
-  request when it starts. If that proves complicated, ask first.
+  request when it starts.
 - **Compare emojis without the invisible variation selector.** Slidge removes it
   from ❤️ and River's picker keeps it.
 
@@ -126,7 +127,7 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Longer talks use a private room for two**, which is an ordinary room.
 - Sending and listing a DM report the same `purge_token`, so it can be the DM's
   id. River keeps at most 100 DMs per pair.
-- The rest is undecided and needs its own session with the user.
+- The rest: undecided.
 
 ### Commands
 
