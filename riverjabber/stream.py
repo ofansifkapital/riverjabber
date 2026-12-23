@@ -8,12 +8,15 @@ from datetime import UTC, datetime
 from subprocess import PIPE
 from textwrap import indent
 
+from slidge.util.util import remove_emoji_variation_selector_16 as bare
+
 from .riverctl import command, parse
 from .settings import INITIAL_MESSAGES, LOOK_INTERVAL, QUIET_DELAY, RECONNECT_DELAY
 
 log = logging.getLogger(__name__)
 
 EVENTS = "messages,reactions,members,nicknames"
+LISTED_REACTIONS = "listed reactions"  # our own kind of event, from `message list`
 UNREADABLE = "<encrypted>"  # riverctl's text for a message it has no key for, yet
 
 
@@ -98,10 +101,11 @@ async def look_at_messages(session, room_id):
 
 
 def deliver_listed(session, room_id, message):
-    """Pass on a message from `message list`."""
+    """Pass on a message from `message list`, and then its reactions."""
     if not session.rooms.get(room_id).expected_echoes(message["message_id"]):
         deliver(session, room_id, json.dumps({"type": "message", **message}))
     # Otherwise the stream has yet to repeat the user's edits.
+    deliver(session, room_id, json.dumps({**message, "type": LISTED_REACTIONS}))
 
 
 def deliver(session, room_id, line):
@@ -126,9 +130,8 @@ def show(room, event):
         else:
             room.remove_person(event["member"], event["member_verifying_key"])
         return
-    author = event["author"], event["nickname"], event["author_verifying_key"]
-    if kind == "reaction":
-        room.person(*author).react(message_id, event["reactions"])
+    if kind in ("reaction", LISTED_REACTIONS):
+        show_reactions(room, event)
         return
 
     if not event["content"]:
@@ -142,7 +145,7 @@ def show(room, event):
         return  # the echo of our own message, or a replay
     if known and event["content"] == UNREADABLE:
         return  # keep the text we have
-    person = room.person(*author)
+    person = room.person(event["author"], event["nickname"], event["author_verifying_key"])
     text = event["content"]
     if event["reply_to"]:
         quote = indent(event["reply_to"]["preview"], "> ", lambda line: True)
@@ -154,8 +157,6 @@ def show(room, event):
             f"{person.nickname}: {text}", message_id, when=time_of(event))
     else:
         person.send_text(text, message_id, when=time_of(event))
-        if event["reactions"]:
-            person.react(message_id, event["reactions"])
 
 
 def is_shown(room, event):
@@ -171,6 +172,20 @@ def is_shown(room, event):
         # A replay, not a new edit. Its quote changes when the original does.
         shown.append(re.sub(r"\A(> .*\n)+\n", "", shown[0]))
     return content.strip() in [text.strip() for text in shown]
+
+
+def show_reactions(room, event):
+    """Send an update for everyone whose reactions are not what we last sent."""
+    message_id, reactors = event["message_id"], event["reactors"]
+    sent = room.archive.reactions(message_id)
+    if not (reactors or sent) or room.first_text(message_id) is None:
+        return
+    for person in room.participants:
+        if person.is_user and event["type"] != LISTED_REACTIONS:
+            continue  # the stream may only now repeat an older change of the user's
+        now = {bare(e) for e, ids in reactors.items() if person.member_id in ids} - {""}
+        if now != sent.get(person.occupant_id, set()):
+            person.react(message_id, now)
 
 
 def time_of(event):

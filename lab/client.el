@@ -71,6 +71,29 @@
       (jabber-correct-last-message)))
   nil)
 
+;; What jabber.el stores, and also what it shows after a restart.
+(defun lab-react (room text reaction)
+  "Add my REACTION to the message with TEXT in ROOM, or take it back."
+  (with-current-buffer (lab-buffer room)
+    (goto-char (point-min))
+    (search-forward text)
+    (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) reaction)))
+      (jabber-reactions-react-at-point-or-insert)))
+  nil)
+
+(defun lab-reactions (room text)
+  "Who reacted to the message with TEXT in ROOM, and with what, sorted."
+  (string-join
+   (sort (mapcar (lambda (row) (string-remove-prefix (concat room "/") (car row)))
+                 (sqlite-select
+                  (jabber-db-ensure-open)
+                  "SELECT sender || ' ' || reaction FROM message_reaction
+                   JOIN message ON message.id = message_id
+                   WHERE account = ? AND peer = ? AND body = ?"
+                  (list lab-account room text)))
+         #'string<)
+   ", "))
+
 (defun lab-notices (room text)
   "Count the notices with TEXT in ROOM, also those that jabber.el hides."
   (with-current-buffer (lab-buffer room)

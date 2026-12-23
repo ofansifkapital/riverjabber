@@ -1,5 +1,7 @@
 """River members, as people in a room and as XMPP contacts."""
 
+from unicodedata import east_asian_width
+
 from slidge.contact import LegacyContact, LegacyRoster
 from slidge.room import LegacyParticipant
 from slixmpp.exceptions import XMPPError
@@ -12,7 +14,33 @@ def contact_id(member_id, key):
     return f"{member_id}.{key}".lower()
 
 
+def picker_spelling(emoji):
+    """An emoji as River's picker spells it, and jabber.el's.
+
+    Slidge removes the invisible character that asks for a colourful picture. Without
+    it, a ❤ is counted apart from everyone else's.
+    """
+    alone = len(emoji) == 1 or emoji[-2] == "\u200d"  # or the last part of a longer one
+    if alone and not emoji.isascii() and east_asian_width(emoji[-1]) != "W":
+        return emoji + "\ufe0f"
+    return emoji
+
+
 class RiverParticipant(LegacyParticipant[LegacyContact]):
+    @property
+    def member_id(self):
+        """Their id in River, as `reactors` lists them."""
+        if self.is_user:
+            return self._room.extra_attributes["me"]["member_id"]
+        return self.contact.legacy_id.partition(".")[0].upper()
+
+    def _send(self, stanza, *arguments, **details):
+        """Give emojis back what Slidge removed: jabber.el compares them exactly."""
+        if "reactions" in stanza:
+            for reaction in stanza["reactions"]:
+                reaction["value"] = picker_spelling(reaction["value"])
+        return super()._send(stanza, *arguments, **details)
+
     def _make_presence(self, **details):
         """Slidge announces that a room shows the user's address, but River never does."""
         presence = super()._make_presence(**details)

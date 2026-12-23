@@ -107,13 +107,12 @@ each XMPP account, and Slidge's database in `slidge/`.
 ### Reactions
 
 - **Send one update per person, holding all their emojis.** Use `reactors`; the
-  event's `author` is the message's author, not the person reacting.
-- **To change reactions, compare with River's current set** and send only the
-  difference.
-- **Reactions older than the stream** get their names from one `message list`
-  at its start.
-- **Compare emojis without the invisible variation selector.** Slidge removes it
-  from ❤️ and River's picker keeps it.
+  event's `author` wrote the message.
+- **Compare River with Slidge's archive**, and send only changes.
+- **Your own come from `message list`**; the stream can repeat old ones.
+- **Undo one that River refuses**: jabber.el stores it at once.
+- **Compare emojis without the invisible variation selector, but send it.** Slidge
+  removes it; River and jabber.el do not.
 
 ### Direct messages
 

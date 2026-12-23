@@ -12,11 +12,9 @@ The architecture:
 
 * Status
 
-riverjabber works for joining rooms, seeing who is there, writing, reading
-and editing, in public and private rooms, but it is not finished:
-
-- Reactions are shown under the name of the message's author.
-- Deletions and direct messages do not work yet, and replies are quotes.
+riverjabber works for joining rooms, seeing who is there, writing, reading,
+editing and reacting, in public and private rooms, but it is not finished:
+deletions and direct messages do not work yet, and replies are quotes.
 
 *If you still have riverjabber from July 2026, do not upgrade yet:* your
 client could store old River messages a second time.  Your River keys from

@@ -252,9 +252,12 @@ class Lab:
         self.check_people(room_key, room, alice, bob)
 
         self.check_edits(room, from_alice, in_river)
+        self.check_reactions(room_key, room, from_bob, alice, in_river)
 
         self.emacs("lab-leave", room)
         self.stop("gateway")
+        self.bob("message", "unreact", room_key, in_river(from_bob)[0]["message_id"], "❤️",
+                 who="carol")
         edited = "Hello from bob, edited ✓"
         self.bob("message", "edit", room_key, in_river(from_bob)[0]["message_id"], edited)
         self.start_gateway()
@@ -264,6 +267,8 @@ class Lab:
         self.wait_for("an edit made meanwhile did not arrive",
                       lambda: self.emacs("lab-shown", room, edited) == "1")
         step("edit: one made while the gateway was off arrives too")
+        self.wait_for_reactions(room, edited, f"{alice} 👍")
+        step("reactions: one taken back while the gateway was off goes away too")
 
         late_online, late = "Sent a while ago", "Sent long ago"
         self.send_late(room_key, late_online, "-5m")
@@ -408,6 +413,44 @@ class Lab:
         if in_river(too_long):
             raise Failed("River took an edit that is too long")
         step("edit: reaches River; one that River refuses is undone")
+
+    def wait_for_reactions(self, room, text, expected):
+        try:
+            self.wait_for("", lambda: self.emacs("lab-reactions", room, text) == f'"{expected}"')
+        except Failed:
+            raise Failed(f"expected the reactions {expected}; jabber.el has "
+                         + self.emacs("lab-reactions", room, text))
+
+    def check_reactions(self, room_key, room, text, alice, in_river):
+        message_id = in_river(text)[0]["message_id"]
+        carol_id = self.bob("room", "list", who="carol")[0]["self_member_id"]
+        carol, alice_id = f"carol.{carol_id}", alice.rpartition(".")[2]
+
+        def react(emoji, shown, **in_river_now):
+            self.emacs("lab-react", room, text, emoji)
+            self.wait_for(f"River does not have the reactions {in_river_now}", lambda: {
+                e: sorted(ids) for e, ids in in_river(text)[0]["reactors"].items()
+            } == {e: sorted(ids) for e, ids in in_river_now.items()})
+            # jabber.el works out the next change from what it shows.
+            self.wait_for_reactions(room, text, shown)
+
+        self.bob("message", "react", room_key, message_id, "❤️", who="carol")
+        self.wait_for_reactions(room, text, f"{carol} ❤️")
+        both = [alice_id, carol_id]
+        react("❤️", f"{alice} ❤️, {carol} ❤️", **{"❤️": both})
+        react("👍", f"{alice} ❤️, {alice} 👍, {carol} ❤️", **{"❤️": both, "👍": [alice_id]})
+        now = f"{alice} 👍, {carol} ❤️"
+        react("❤️", now, **{"❤️": [carol_id], "👍": [alice_id]})
+        time.sleep(5)  # an older state would come back a little later
+        self.wait_for_reactions(room, text, now)
+        step("reactions: under the right names, in both directions")
+
+        refusals = (self.home / "gateway.log").read_text().count("message too large")
+        self.emacs("lab-react", room, text, "long " * 400)
+        self.wait_for("River did not refuse a reaction that is too long", lambda: (
+            self.home / "gateway.log").read_text().count("message too large") > refusals)
+        self.wait_for_reactions(room, text, now)
+        step("reactions: one that River refuses is undone")
 
     def accept_and_join(self, room_key, room):
         code = self.bob("invite", "create", room_key)["invitation_code"]

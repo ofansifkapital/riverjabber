@@ -123,6 +123,8 @@ class State:
         return []
 
     def on_react(self, message_id, author, emoji):
+        if message_id not in self.messages:
+            return []
         reactors = self.messages[message_id]["reactors"]
         if author in reactors.get(emoji, []):
             return []
@@ -130,6 +132,8 @@ class State:
         return [self.line("reaction", message_id)]
 
     def on_unreact(self, message_id, author, emoji):
+        if message_id not in self.messages:
+            return []
         reactors = self.messages[message_id]["reactors"]
         if author not in reactors.get(emoji, []):
             return []
@@ -428,8 +432,6 @@ def main():
         success(action="delete")
     elif command in ("message react", "message unreact"):
         action = command.split()[1]
-        if words[1] not in room.state().messages:
-            fail("Message not found")
         room.do(action, message_id=words[1], author=me["key"], emoji=words[2])
         success(action=action, emoji=words[2])
     elif command == "member list":
