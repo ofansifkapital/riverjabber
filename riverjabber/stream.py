@@ -83,14 +83,18 @@ async def look_for_missed(session, room_id, activity):
                 await asyncio.wait_for(activity.wait(), QUIET_DELAY)
         except TimeoutError:
             pass
-        room = session.rooms.get(room_id)
-        try:
-            async with room.sending():
-                for message in await room.newest_messages():
-                    deliver_listed(session, room_id, message)
-            await look_at_people(session, room_id)
-        except Exception:
-            log.exception("Cannot look for missed changes in room %s", room.key)
+        for look in (look_at_people, look_at_messages):  # a ban must show first
+            try:
+                await look(session, room_id)
+            except Exception:
+                log.exception("Cannot look for missed changes in room %s", room_id)
+
+
+async def look_at_messages(session, room_id):
+    room = session.rooms.get(room_id)
+    async with room.sending():
+        for message in await room.newest_messages():
+            deliver_listed(session, room_id, message)
 
 
 def deliver_listed(session, room_id, message):
@@ -105,7 +109,7 @@ def deliver(session, room_id, line):
         # A room object does not notice who enters later, so get a new one.
         show(session.rooms.get(room_id), parse(line))
     except Exception:
-        # The next start of the stream tries this message again.
+        # The next look tries this message again.
         log.exception("Skipped an event: %s", line)
 
 
