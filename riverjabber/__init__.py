@@ -17,7 +17,7 @@ from .archive import Archive
 from .commands import (
     InviteAccept, InviteCreate, RoomCreate, RoomCreatePrivate, RoomList)
 from .people import RiverContacts, RiverParticipant, contact_id, picker_spelling
-from .riverctl import RiverError, riverctl
+from .riverctl import RiverError, command, riverctl
 from .settings import (
     CHECK_TIMEOUT, INITIAL_MESSAGES, QUOTE_LENGTH, RECONNECT_DELAY, SEND_TIMEOUT)
 from .stream import follow
@@ -314,7 +314,13 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
     async def on_leave(self):
         async with self.sending():
             if await self._session.rooms.find(self.legacy_id):
-                await self._session.riverctl("room", "leave", "--", self.key)
+                leave = "room", "leave", "--", self.key
+                if self.is_me(self.key):
+                    raise RiverError(
+                        "You own this room. Leaving it would delete the only copy of its "
+                        "owner key, so riverjabber does not do that.",
+                        command(self._session.user_jid.bare, *leave))
+                await self._session.riverctl(*leave)
             self.stop_listening()
 
 

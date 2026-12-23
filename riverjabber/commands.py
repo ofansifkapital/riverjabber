@@ -1,21 +1,25 @@
 """Commands for the chat with the gateway."""
 
 from slidge.command import Command, CommandAccess
-from slixmpp.exceptions import XMPPError
+
+
+def words(args):
+    """Slidge splits what the user wrote at every space, and not at line breaks."""
+    return " ".join(args).split()
 
 
 class InviteAccept(Command):
     NAME = "Accept a River invitation"
-    HELP = "Join a River room. Usage: invite-accept INVITATION"
+    HELP = "To join a River room, write in this chat: invite-accept INVITATION"
     NODE = "river_invite_accept"
     CHAT_COMMAND = "invite-accept"
     ACCESS = CommandAccess.USER_LOGGED
 
     async def run(self, session, ifrom, *args):
-        if len(args) != 1:
+        if len(words(args)) != 1:
             return self.HELP
         answer = await session.riverctl(
-            "invite", "accept", "--nickname", session.user_jid.node, "--", args[0])
+            "invite", "accept", "--nickname", session.user_jid.node, "--", *words(args))
         key = answer["room_owner_key"]
         room = await session.rooms.create(key.lower())
         return f"You joined {room.name}\nxmpp:{room.jid}?join\nOwner key: {key}"
@@ -23,19 +27,27 @@ class InviteAccept(Command):
 
 class InviteCreate(Command):
     NAME = "Invite someone to a River room"
-    HELP = ("Make an invitation for one person. Usage: invite-create ROOM, with the "
-            "room's owner key or link from room-list")
+    HELP = ("To invite one person, write in this chat: invite-create ROOM\n"
+            "ROOM is the owner key or the link that room-list shows.")
     NODE = "river_invite_create"
     CHAT_COMMAND = "invite-create"
     ACCESS = CommandAccess.USER_LOGGED
 
     async def run(self, session, ifrom, *args):
-        if len(args) != 1:
+        if len(words(args)) != 1:
             return self.HELP
+        [address] = words(args)
         room = await session.rooms.find(
-            args[0].removeprefix("xmpp:").partition("@")[0].lower())
+            address.removeprefix("xmpp:").partition("@")[0].lower())
         if room is None:
-            raise XMPPError("item-not-found", "You are not in this River room.")
+            return ("You are in no River room with this owner key or link. "
+                    "room-list shows your rooms.")
+        members = await session.riverctl("member", "list", "--", room["owner_key"])
+        if room["me"]["verifying_key"] not in [m["verifying_key"] for m in members]:
+            # riverctl would make one, but River ignores someone invited by a stranger.
+            return ("River does not list you in this room now, so an invitation from you "
+                    "would not work. Write something in the room and try again. If you "
+                    "were banned, someone else has to invite people.")
         answer = await session.riverctl("invite", "create", "--", room["owner_key"])
         return (f"An invitation to {room['name']}, for one person only. Make a new one "
                 f"for each person:\n{answer['invitation_code']}")
@@ -57,13 +69,14 @@ class RoomList(Command):
 
 class RoomCreate(Command):
     NAME = "Create a public River room"
-    HELP = "Create a public River room that you own. Usage: room-create NAME"
+    HELP = ("To create a public River room that you own, write in this chat: "
+            "room-create NAME\nThis can take a minute.")
     NODE = "river_room_create"
     CHAT_COMMAND = "room-create"
     ACCESS = CommandAccess.USER_LOGGED
 
     async def run(self, session, ifrom, *args):
-        name = " ".join(args).strip()
+        name = " ".join(words(args))
         if not name:  # River would accept that
             return self.HELP
         answer = await session.riverctl(

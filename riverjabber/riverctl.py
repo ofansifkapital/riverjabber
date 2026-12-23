@@ -52,7 +52,7 @@ async def riverctl(account, *arguments):
         if process.returncode is None:
             process.kill()
     if process.returncode:
-        # riverctl prints its errors twice.
+        # riverctl prints some errors twice.
         reasons = dict.fromkeys(errors.decode().strip().splitlines())
         raise RiverError("\n".join(reasons).removeprefix("Error: "), line)
     return parse(output)

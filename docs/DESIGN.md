@@ -6,7 +6,7 @@ Facts are tested or from source, unless marked.
 ## Goals
 
 - Use River rooms from any XMPP client as naturally as slidgnal and matridge do
-  for Signal and Matrix. jabber.el is the client that matters most.
+  for Signal and Matrix. jabber.el matters most.
 - Never duplicate, lose, misdate or reorder a message. The user's local chat
   history is precious.
 - Support private and public rooms.
@@ -160,11 +160,10 @@ Slidge's database in `slidge/`.
 - **If the user is banned, say so once and stop listening.** Accepted: no notice
   if only their inviter was banned, while the gateway was off.
 - **Our history keeps a banned person's messages.** River deletes them.
-- **Closing a chat never leaves the River room**; only `leave-group` does.
-- **Everyone has their real role.** River's owner is the owner; others are ordinary
-  participants who can write.
-- **Hide the notice that a room exposes your address** (status code 100). River
-  never shows it.
+- **Closing a chat never leaves the River room**; only `leave-group` does. It refuses
+  for the owner, who would lose the room's key.
+- **Everyone has their real role**: the owner, or a participant who can write.
+- **Hide the notice that a room exposes your address**. River never shows it.
 - **Keep River's "joined the room" messages** beside the client's own notices,
   which are not stored.
 - **Replies use the XMPP standard, XEP-0461**, in both directions, through
