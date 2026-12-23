@@ -17,9 +17,8 @@ INITIAL_MESSAGES = 2000
 # Seconds without activity in a room before looking for changes its stream missed.
 QUIET_DELAY = 2
 
-# Seconds after a stream starts that count as activity, even if nothing happens.
-# riverctl gives up if it cannot subscribe within 30 seconds.
-START_DELAYS = (1, 40)
+# Seconds between looks while its stream says nothing at all.
+LOOK_INTERVAL = 10
 
 # How long, in seconds, a stuck send may hold up its room.
 SEND_TIMEOUT = 15

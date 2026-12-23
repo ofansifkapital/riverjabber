@@ -307,7 +307,7 @@ class Lab:
         self.stop("gateway")
         self.start_gateway()
         self.join(room)
-        time.sleep(5)  # the gateway would look for missed messages after 3 seconds
+        time.sleep(5)  # the gateway would look for missed messages after 2 seconds
         if self.emacs("lab-stored-like", room, "You were banned") != "1":
             raise Failed("the room says more than once that alice was banned")
         if self.emacs("lab-stored-like", room, unwanted) != "0":

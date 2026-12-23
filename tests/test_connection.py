@@ -149,10 +149,10 @@ def test_a_new_member_does_not_get_stuck_when_much_happens_at_once(busy_moment, 
     assert wait_for(lambda: f"dave.{dave['id']}" in room.update().people, 5)
 
 
-def test_the_gateway_leaves_a_quiet_room_alone(busy_moment, room, river):
-    river.write(river.carol, "two")
-    room.message("two", 5)
-    time.sleep(1)
-    river.make_trouble(list="refuse")
-    time.sleep(5)
-    assert "list" in river.trouble_path.read_text(), "it asked River again"
+def test_messages_arrive_even_if_the_stream_goes_silent(room, river, shared_gateway):
+    [stream] = shared_gateway.streams(river)
+    os.kill(stream, signal.SIGSTOP)
+    for text in ("one", "two"):
+        river.write(river.owner, text)
+        room.message(text, 13)
+    assert room.texts() == ["one", "two"]

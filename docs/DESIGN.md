@@ -62,9 +62,9 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Clients catch up by arrival, not by time.** River can deliver an old message
   late (tested). Slidge would skip it if the client already had a newer one, so we
   read its archive in another order.
-- **A stream can hold a message back for minutes**, when it starts (source) or
-  when much happens at once (tested). So look again a few seconds
-  after the start, and 2 seconds after the last activity.
+- **A stream can miss changes or go silent**, when it starts (source) or when
+  several people write at once (tested). So look again 2 seconds after the start
+  or last activity, and every 10 seconds in silence.
 - **Show `<encrypted>` until the key to a message arrives**, then the text.
 - **After each message and edit, check that River has it**, and show an error if
   not. riverctl reports success even for a message River dropped (tested). Never

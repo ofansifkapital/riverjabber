@@ -9,7 +9,7 @@ from subprocess import PIPE
 from textwrap import indent
 
 from .riverctl import command, parse
-from .settings import INITIAL_MESSAGES, QUIET_DELAY, RECONNECT_DELAY, START_DELAYS
+from .settings import INITIAL_MESSAGES, LOOK_INTERVAL, QUIET_DELAY, RECONNECT_DELAY
 
 log = logging.getLogger(__name__)
 
@@ -39,9 +39,8 @@ async def read_stream(session, room_id, key):
                  "--initial-messages", str(INITIAL_MESSAGES), "--", key),
         stdout=PIPE, limit=2**24)  # room for very long messages
     activity = asyncio.Event()
-    for delay in START_DELAYS:
-        asyncio.get_running_loop().call_later(delay, activity.set)
-    looking = asyncio.create_task(look_when_quiet(session, room_id, activity))
+    activity.set()  # the stream misses what happens while it starts
+    looking = asyncio.create_task(look_for_missed(session, room_id, activity))
     try:
         async for line in process.stdout:
             async with session.room_lock(room_id):
@@ -70,20 +69,20 @@ async def look_at_people(session, room_id):
             session.rooms.get(room_id).stop_after_ban()
 
 
-async def look_when_quiet(session, room_id, activity):
-    """After each burst of activity, look once for what riverctl's stream missed.
+async def look_for_missed(session, room_id, activity):
+    """Look for changes that riverctl's stream missed, after each burst and regularly.
 
     It misses a change while it subscribes, or while it reads the room for an earlier
-    one, and shows it only with the next change or after 5 minutes.
+    one. If several come at once, it can even go silent without stopping.
     """
     while True:
-        await activity.wait()
-        while activity.is_set():
-            activity.clear()
-            try:
+        try:
+            await asyncio.wait_for(activity.wait(), LOOK_INTERVAL)
+            while True:
+                activity.clear()
                 await asyncio.wait_for(activity.wait(), QUIET_DELAY)
-            except TimeoutError:
-                pass
+        except TimeoutError:
+            pass
         room = session.rooms.get(room_id)
         try:
             async with room.sending():

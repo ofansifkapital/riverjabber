@@ -64,7 +64,7 @@ def test_your_quick_edits_do_not_come_back(room):
 def test_quick_edits_do_not_come_back_when_the_gateway_looks_for_missed_ones(room, river):
     message = room.say("zero")
     room.settle()
-    river.make_trouble(late_echo=4)  # the gateway looks after 3 seconds
+    river.make_trouble(late_echo=4)  # the gateway looks after 2 seconds
     for text in ("one", "two", "three"):
         room.edit(message, text)
     assert wait_for(lambda: room.in_river("three"))
