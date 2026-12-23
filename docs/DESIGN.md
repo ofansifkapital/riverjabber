@@ -1,9 +1,7 @@
 # Design
 
-What riverjabber is meant to be, and why. This describes the target; the tests
-show how much of it is built.
-Facts come from live tests or upstream source on 2026-12-22, unless marked
-otherwise.
+What riverjabber is meant to be, and why. The tests show what is built.
+Facts come from live tests or upstream source, unless marked otherwise.
 
 ## Goals
 
@@ -20,9 +18,9 @@ otherwise.
 River (Freenet node) <-> riverctl <-> riverjabber (Slidge) <-> Prosody <-> client
 ```
 
-riverjabber runs `riverctl` as a separate program: one long-running
-`message stream` per room to receive, and one short command per action. The streams
-start with the gateway, so the archive fills even while no client is connected.
+riverjabber runs one long `riverctl message stream` per room to receive, and one
+short command per action. The streams start with the gateway, so the archive fills
+even while no client is connected.
 Everything is stored under `~/.local/share/riverjabber/`: a `riverctl` folder for
 each XMPP account, and Slidge's database in `slidge/`.
 
@@ -53,7 +51,7 @@ each XMPP account, and Slidge's database in `slidge/`.
   deletions must all name the right message.
 - **Sending holds a lock for that room.** The stream reader waits until
   `message send` has returned its id. River's echo can arrive before or after
-  that; both happened in live tests. A known id is our echo, so skip it.
+  that (tested). A known id is our echo, so skip it.
 - **One lock per room, with a timeout**, so a stuck send cannot block a room
   forever. If a send fails but the message landed anyway, it shows up later as
   the user's.
@@ -74,10 +72,8 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Replay only what the client is missing.** A River room keeps its newest 100
   messages unless its owner sets another limit, so a long outage can lose some.
   Accepted.
-- **Slidge's archive has no time limit.** By default Slidge drops messages after 7
-  days (read in the source).
-- **A deletion hides the message but does not erase it.** The local databases
-  keep the text.
+- **Slidge's archive has no time limit.** Slidge's default is 7 days (source).
+- **A deletion only hides the message.** The local databases keep the text.
 - **Switching from the July version must not duplicate history.** Contacts change
   the sender id that jabber.el compares, so replayed old messages could be stored
   again (not seen). Remove the old River chats from a copy of
@@ -89,8 +85,7 @@ each XMPP account, and Slidge's database in `slidge/`.
   `riverctl` before starting another, replay by id, and skip a line that keeps
   failing. Log the exit status and stderr; status 75 means River moved the room
   and we should reconnect.
-- **Pass `--` before message text**, so a message that starts with a dash is not
-  read as an option.
+- **Pass `--` before message text**, so a leading dash is not read as an option.
 
 ### People
 
@@ -161,6 +156,9 @@ each XMPP account, and Slidge's database in `slidge/`.
 
 ### Rooms
 
+- **Own private rooms in River's web app, not in riverjabber.** Only that changes
+  the room's secret after a ban. After a riverctl ban, the person could still
+  read new messages (tested).
 - **Closing a chat never leaves the River room**; only `leave-group` does.
 - **Everyone has their real role.** River's room owner is the owner; everyone else,
   the user included, is an ordinary participant who can still write.

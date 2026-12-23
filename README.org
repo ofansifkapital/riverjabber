@@ -81,6 +81,16 @@ If something does not work, read the log with
 =journalctl --user -u riverjabber=.  While Freenet is not running, the
 gateway waits for it.
 
+* Private rooms
+
+You can join private rooms with riverjabber, but *create and manage your own in
+the River web app*.  Then invite your XMPP account like any other member.
+
+A private room is encrypted with a secret that its members share.  When its
+owner bans someone in the web app, River changes the secret, so that person
+cannot read new messages.  A ban with =riverctl= alone does not: that person
+cannot write any more, but can still read what others write.
+
 * Commands
 
 Send these to =riverjabber.localhost= as ordinary messages:
