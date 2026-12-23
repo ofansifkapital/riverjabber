@@ -478,7 +478,8 @@ class Lab:
 
     def check_bans(self, room_key, room):
         def ban(who):
-            me = self.bob("identity", "whoami", who=who)[0]
+            [me] = [i for i in self.bob("identity", "whoami", who=who)
+                    if i["room"] == room_key]
             self.bob("member", "ban", room_key, me["member_id"])
 
         from_carol = "Hello from carol ✓"
