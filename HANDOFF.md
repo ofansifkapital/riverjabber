@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: 5e87ed6
+Written on commit: fb5579f
 Date: 2026-12-23
 Branch for the user to merge: `claude/late-messages`
 
@@ -12,7 +12,7 @@ first.
 
 ## Questions for the user
 
-Is a look every 10 seconds in a silent room fine? The agent chose that.
+None.
 
 ## Next steps, in order
 
@@ -37,7 +37,6 @@ Keep README.org's missing features current.
 
 ## Small things seen
 
-- Two quick edits during a look can show new, old, new (tried by the reviewer).
 - Typing notices get an error reply (tested).
 - Registering twice stops the gateway, a Slidge bug (tested).
 - Someone with one key in two rooms gets one nickname in both (tested).
