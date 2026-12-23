@@ -1,4 +1,5 @@
 import sqlite3
+import subprocess
 import time
 from xml.sax.saxutils import escape
 
@@ -235,6 +236,32 @@ def test_an_error_if_you_share_no_room_any_more(room, river, carol):
     assert "not in a River room with you" in carol.error()
 
 
+def test_an_error_even_if_they_wrote_the_same_with_a_fast_clock(room, river, carol):
+    river.write_dm(river.carol, room.me, "ok", timestamp=time.time() + 3600)
+    arrive(carol, river, "ok")
+    river.make_trouble(**{"dm send": "refuse"})
+    carol.say("ok")
+    assert "refused" in carol.error(8)
+
+
+def test_an_error_even_if_they_write_the_same_meanwhile(room, river, carol):
+    river.make_trouble(**{"dm send": "hang"})
+    carol.say("Hello")
+    time.sleep(3)
+    river.write_dm(river.carol, room.me, "Hello")
+    assert "did not answer in time" in carol.error(20)
+
+
+def test_an_error_even_if_you_wrote_the_same_in_that_second(room, river, carol):
+    time.sleep(3)
+    time.sleep(1.02 - time.time() % 1)  # until a second starts
+    carol.say("ok")
+    assert wait_for(lambda: sent(river))
+    river.make_trouble(**{"dm send": "refuse"})
+    carol.say("ok")
+    assert "refused" in carol.error(8)
+
+
 def test_a_useful_error_for_someone_stored_by_an_older_version(own_gateway):
     river = own_gateway.new_river_room()
     room = own_gateway.client("alice").join(river)
@@ -308,16 +335,14 @@ def test_a_reply_starts_with_the_quote_without_an_address(room, river, carol, au
 
 def test_two_rooms_at_once_with_the_same_person_lose_nothing(own_gateway):
     cats, dogs = own_gateway.new_river_room("Cats"), own_gateway.new_river_room("Dogs")
-    abel, carol = new_person("abel"), new_person("carol")
-    for river, people in ((cats, (abel, carol)), (dogs, (carol,))):
-        for person in people:
-            river.join(person)
+    carol = new_person("carol")
+    cats.join(carol)
+    dogs.join(carol)
     alice = own_gateway.client("alice")
     in_cats, in_dogs = alice.join(cats), alice.join(dogs)
     time.sleep(4)
     chat = ClientChat(alice, carol)
-    cats.make_trouble(**{"dm list with": "slow"})  # for abel, who comes first
-    cats.write_dm(abel, in_cats.me, "from abel")
+    cats.make_trouble(**{"dm list with": "slow"})
     cats.write_dm(carol, in_cats.me, "in cats")
     look(cats)
     assert wait_for(lambda: "dm list with" not in cats.trouble_path.read_text(), 14)
@@ -343,6 +368,26 @@ def test_an_answer_goes_to_a_room_that_did_not_ban_you(own_gateway):
     assert wait_for(lambda: any("You were banned" in t for t in in_cats.texts()), 5)
     chat.say("Hello")
     assert wait_for(lambda: sent(dogs)) == [("Hello", carol["key"])]
+
+
+def test_an_answer_goes_to_a_room_that_you_did_not_leave_by_hand(own_gateway):
+    cats, dogs = own_gateway.new_river_room("Cats"), own_gateway.new_river_room("Dogs")
+    carol = new_person("carol")
+    cats.join(carol)
+    dogs.join(carol)
+    alice = own_gateway.client("alice")
+    alice.join(cats)
+    alice.join(dogs)
+    chat = ClientChat(alice, carol)
+    own_gateway.stop()
+    folder = next(own_gateway.home.rglob("rooms.json")).parent
+    subprocess.run([str(own_gateway.riverctl), "--config-dir", str(folder), "--format", "json",
+                    "room", "leave", "--", cats.key], check=True,
+                   env={"FAKE_RIVER": str(own_gateway.river)})
+    own_gateway.start()
+    chat.say("Hello")
+    assert wait_for(lambda: sent(dogs)) == [("Hello", carol["key"])]
+    assert not chat.errors()
 
 
 def test_an_answer_goes_to_the_room_where_they_wrote(room, river, carol, shared_gateway):

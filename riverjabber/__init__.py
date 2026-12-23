@@ -244,6 +244,7 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         Only an error if River does not have it: the user would send it again, and
         nothing shows them what arrived.
         """
+        earlier = self._session.sent_direct
         async with self.sending(SEND_TIMEOUT + 2 * CHECK_TIMEOUT):
             started, token = int(time.time()), None
             try:
@@ -262,15 +263,19 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
                 async with asyncio.timeout(CHECK_TIMEOUT):
                     threads = await self.direct_messages("--with", key)
             except (RiverError, TimeoutError):
-                if token:
-                    return token  # probably there
-                raise problem
+                if token is None:
+                    raise problem
+                earlier.add(token)
+                return token  # probably there
             for message in [m for t in threads for m in t["messages"]]:
+                found = message["purge_token"]
                 # riverctl knows the text of what it sent once it saw that succeed.
-                if message["purge_token"] == token or token is None and (
-                        message["body"] in (text, SENT_UNCONFIRMED)
+                if found == token or token is None and (
+                        message["direction"] == "outgoing" and found not in earlier
+                        and message["body"] in (text, SENT_UNCONFIRMED)
                         and message["timestamp_unix"] >= started):
-                    return message["purge_token"]
+                    earlier.add(found)
+                    return found
             raise problem
 
     async def is_in_river(self, message_id):
@@ -406,6 +411,7 @@ class RiverSession(BaseSession[RiverContacts, RiverRooms]):
         super().__init__(user)
         self.echoes = {}  # see expected_echoes
         self.room_locks = defaultdict(asyncio.Lock)
+        self.sent_direct = set()  # ids of direct messages, not to take one for another
 
     async def riverctl(self, *arguments):
         return await riverctl(self.user_jid.bare, *arguments)

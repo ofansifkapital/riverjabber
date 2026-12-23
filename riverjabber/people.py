@@ -83,7 +83,9 @@ class RiverContact(LegacyContact):
 
     def room(self):
         """Where to write to them: where they last wrote, if they are still there."""
-        rooms = [person._room for person in self.participants if not person._room.banned]
+        # The gateway does not listen to a room that the user left, or that banned them.
+        rooms = [person._room for person in self.participants
+                 if self._session.get_task(person._room.stream_name)]
         last = stored(self, "room")
         return next((r for r in rooms if r.legacy_id == last), rooms[0] if rooms else None)
 
