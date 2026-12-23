@@ -147,6 +147,8 @@ class Gateway:
                               "xmlns:stream='http://etherx.jabber.org/streams'>")
                 elif event == "end" and depth == 1:
                     self.receive(element)
+                elif event == "end" and depth == 0:
+                    return  # the gateway said goodbye; more can follow
 
     def receive(self, element):
         kind = element.tag.partition("}")[2]
