@@ -293,6 +293,69 @@ def test_an_older_copy_of_the_room_hides_nothing(room, river, ahead):
     assert room.texts() == ["one", "from carol", "two", "three"]
 
 
+def test_an_older_copy_hides_nothing_if_messages_crossed(room, river):
+    """What someone writes during a send reaches us after it, but is older in River."""
+    room.say("first")
+    time.sleep(16)  # longer than a send may take
+    river.make_trouble(send="slow")
+    before = len(river.changes())
+    room.post("<body>mine</body>")
+    time.sleep(0.25)
+    river.write(river.carol, "from carol")
+    room.message("mine")
+    room.message("from carol")
+    assert [c["with"]["content"] for c in river.changes(before)] == ["from carol", "mine"]
+    time.sleep(3)
+    river.make_trouble(list=before + 1)
+    assert wait_for(lambda: "list" not in river.trouble_path.read_text(), 14)
+    time.sleep(2)
+    assert room.texts() == ["first", "mine", "from carol"]
+
+
+def test_an_older_copy_hides_nothing_if_an_old_message_came_late(room, river):
+    river.write(river.owner, "one")
+    time.sleep(0.05)
+    early = datetime.now(UTC).isoformat()
+    time.sleep(0.05)
+    two = river.write(river.owner, "two")
+    room.message("two")
+    river.write(river.carol, "late", timestamp=early)
+    room.message("late")
+    river.do("prune", message_id=two)  # a copy that has "late" but not yet "two"
+    time.sleep(13)
+    assert room.texts() == ["one", "two", "late"]
+
+
+def test_someone_banned_who_returns_with_a_slow_clock_keeps_old_messages(room, river):
+    river.write(river.carol, "before the ban")
+    room.message("before the ban")
+    time.sleep(3)
+    river.ban(river.carol)
+    river.do("join", person=river.carol)
+    slow = datetime.now(UTC) - timedelta(seconds=20)
+    river.write(river.carol, "I am back", timestamp=slow.isoformat())
+    river.write(river.owner, "newer")
+    room.message("newer")
+    time.sleep(4)
+    assert "before the ban" in room.texts()
+
+
+def test_someone_who_enters_while_a_deletion_is_being_found_sees_it(room, river):
+    river.write(river.owner, "older")
+    time.sleep(0.01)
+    oops = river.write(river.owner, "oops")
+    room.message("oops")
+    time.sleep(3)
+    room.leave()
+    river.make_trouble(**{"debug config": "very slow"})
+    river.do("prune", message_id=oops)
+    river.write(river.owner, "newer")
+    assert wait_for(lambda: "debug config" not in river.trouble_path.read_text(), 14)
+    room.enter()
+    assert "oops" in room.texts()
+    assert wait_for(lambda: room.texts() == ["older", "newer"], 8)
+
+
 def test_your_message_is_not_hidden_if_nobody_knows_whether_river_has_it(own_gateway):
     river = own_gateway.new_river_room()
     room = own_gateway.client("alice").join(river)

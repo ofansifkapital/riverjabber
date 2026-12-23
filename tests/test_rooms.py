@@ -130,7 +130,8 @@ def test_leave_group_keeps_a_room_you_own(own_gateway):
     for answer in ("leave-group", "0"):
         alice.command(answer)
     answer = alice.command("yes")
-    assert "owner key" in answer and f"room leave -- {river.key}" in answer
+    assert "owner key" in answer and "To do it anyway, run:" in answer
+    assert f"room leave -- {river.key}" in answer
     assert river.key in alice.command(LIST)
     room = ClientRoom(alice, river)
     room.enter()

@@ -37,7 +37,6 @@ Slidge's database in `slidge/`.
 - **Using each River identity in one place is the user's job too**: the web UI or one
   XMPP client. Another device gets its own identity.
 - **Separate identities are not anonymity.** They share one Freenet node.
-  Accepted.
 - **A separate process, not a Prosody module**, so each restarts on its own.
 - **Slidge does the XMPP work.** Our own needed more code.
 - **Get a room's real key from `riverctl room list`.** River keys are
@@ -63,7 +62,7 @@ Slidge's database in `slidge/`.
   several people write at once (tested). So look again 2 seconds after the start
   or last activity, and every 10 seconds in silence.
   Accepted: quick edits can briefly swap.
-- **Show `<encrypted>` until the key to a message arrives.**
+- **Show `<encrypted>` until a message's key arrives.**
 - **After each message, edit and deletion, check River**, and show an error if it
   failed. riverctl reports success even if River dropped it (tested). Never
   send it again: it could appear twice.
@@ -74,7 +73,7 @@ Slidge's database in `slidge/`.
 - **A deletion only hides the message**, and all its edits, or Gajim keeps showing
   it. The local databases keep the text.
 - **A message missing from River's list is deleted only if** the list has an older
-  one by its author and a newer one by anyone, and the room's settings are unchanged
+  one by its author and a newer one by anyone (by time and arrival), and the room's settings are unchanged
   since. Age, bans and limits take the oldest first; the list can be out of date
   (source). Accepted: some missed deletions stay unnoticed.
 - **Switching from the July version must not duplicate history.** Sender ids
@@ -142,8 +141,8 @@ Slidge's database in `slidge/`.
 
 ### Testing
 
-- **The tests are the feature list.** Each expected behaviour has one, named in
-  plain words and written before the code. Until it works it is marked `xfail`.
+- **The tests are the feature list.** Each expected behaviour has one, in plain
+  words, written before the code. Until it works it is marked `xfail`.
 - **Two layers.** Quick tests start the real gateway between a fake `riverctl` and
   stand-in XMPP server. The lab runs the real chain: a private Prosody, gateway and
   clients, with throwaway River identities. It never touches the user's accounts or

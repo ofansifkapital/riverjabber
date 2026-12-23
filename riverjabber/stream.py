@@ -106,17 +106,18 @@ async def look_at_messages(session, room_id):
         messages = await room.newest_messages()
         for message in messages:
             deliver_listed(session, room_id, message)
-        await hide_deleted(session.rooms.get(room_id), messages)
+        await hide_deleted(session, room_id, messages)
         show_reactions(session.rooms.get(room_id), messages)
 
 
-async def hide_deleted(room, messages):
+async def hide_deleted(session, room_id, messages):
     """Hide messages that are gone from River while it has an older one by their author.
 
     River drops someone's oldest messages first: those that are too old, those of a
     newcomer who writes many, and all of someone who was banned and came back. It also
     drops messages above a new size limit. The list itself can be out of date.
     """
+    room = session.rooms.get(room_id)
     listed = {m["message_id"] for m in messages}
     room.confirm(listed)
     first = {}
@@ -125,12 +126,15 @@ async def hide_deleted(room, messages):
     first.pop(None, None)  # those who left
     first = {room.occupant_id(m["author"], key): m for key, m in first.items()}
     unconfirmed, known_since = room.unconfirmed, room.settings_known_since
-    gone = [g for g in room.archive.gone(listed, {w: time_of(m) for w, m in first.items()})
+    gone = [g for g in room.archive.gone(listed, first)
             if g[0] not in unconfirmed and g[2] > known_since]
     # Ask for the settings only if they can matter: this runs every few seconds.
-    since = await room.settings_since() if gone else None
-    for message_id, who, when in gone:
-        if when > since:
+    if not gone:
+        return
+    since = await room.settings_since()
+    room = session.rooms.get(room_id)  # the user may have entered it meanwhile
+    for message_id, who, position in gone:
+        if position > since:
             author = first[who]
             room.hide(message_id, room.person(
                 author["author"], author["nickname"], author["author_verifying_key"]))

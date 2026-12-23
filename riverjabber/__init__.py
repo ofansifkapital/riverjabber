@@ -2,9 +2,9 @@
 
 import asyncio
 import logging
+import shlex
 from collections import defaultdict
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
 
 from slidge import BaseGateway, BaseSession, global_config
 from slidge.room import LegacyBookmarks, LegacyRoom, RoomType
@@ -125,17 +125,16 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         return self._session.rooms.get(self.legacy_id).extra_attributes.get(name, default)
 
     async def settings_since(self):
-        """Since when, at least, the owner has not changed the room's settings."""
-        now = datetime.now(UTC)
+        """After which message, at least, the owner has not changed the room's settings."""
         config = await self._session.riverctl("debug", "config", "--", self.key)
         # Two devices of the owner can make different ones with the same version.
-        if self.recall("settings", [None])[0] != config:
-            self.remember("settings", [config, now.timestamp()])
+        if self.recall("configuration", [None])[0] != config:
+            self.remember("configuration", [config, self.archive.newest_position()])
         return self.settings_known_since
 
     @property
     def settings_known_since(self):
-        return datetime.fromtimestamp(self.recall("settings", [None, 0])[1], UTC)
+        return self.recall("configuration", [None, 0])[1]
 
     @property
     def unconfirmed(self):
@@ -316,10 +315,12 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
             if await self._session.rooms.find(self.legacy_id):
                 leave = "room", "leave", "--", self.key
                 if self.is_me(self.key):
-                    raise RiverError(
+                    line = shlex.join(command(self._session.user_jid.bare, *leave))
+                    raise XMPPError(
+                        "not-allowed",
                         "You own this room. Leaving it would delete the only copy of its "
-                        "owner key, so riverjabber does not do that.",
-                        command(self._session.user_jid.bare, *leave))
+                        "owner key, so riverjabber does not do that. To do it anyway, run:\n"
+                        + line)
                 await self._session.riverctl(*leave)
             self.stop_listening()
 
