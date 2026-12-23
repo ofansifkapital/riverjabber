@@ -13,7 +13,7 @@ The architecture:
 * Status
 
 riverjabber works for joining rooms, seeing who is there, writing, reading
-and editing, but it is not finished:
+and editing, in public and private rooms, but it is not finished:
 
 - Reactions are shown under the name of the message's author.
 - Deletions and direct messages do not work yet, and replies are quotes.
