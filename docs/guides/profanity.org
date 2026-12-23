@@ -82,8 +82,11 @@ Profanity can do less than jabber.el and Gajim:
 - A quote is ordinary text in River, not a reply.  Replies from others show with the
   quote.
 - A correction can show as a new line, also your own.  Others see one message.
-- After an error about a correction, River still has the old text, but your window shows
-  the new one.  Just correct it again.
-- When you enter a room, you see its messages of the last day, each as it is now.
+- After an error about a correction, River usually still has the old text, but your
+  window shows the new one.  Just correct it again.  If that fails too, write a new
+  message.
+- In a direct message, do not use =/correct=: the other person sees no change.
+- When you enter a room, you see its messages of the last day, each as it is now.  "Joined
+  the room" lines show the time when you entered, not when the person joined.
 - After a lost connection, Profanity can repeat newer messages or leave some out.  To
   see the last day again, type =/disconnect=, then =/connect= as above.

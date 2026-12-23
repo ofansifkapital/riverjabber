@@ -16,7 +16,7 @@ it from backports, as you did for Prosody:
 sudo apt install -t trixie-backports elpa-jabber
 #+end_src
 
-Put this in your Emacs settings, =~/.config/emacs/init.el= or =~/.emacs=:
+Put this in your Emacs settings file.  If you have none yet, make the file =~/.emacs=:
 
 #+begin_src emacs-lisp
 (require 'jabber)
@@ -76,7 +76,10 @@ cursor to a message, by a click or with the arrow keys.  Then:
 | =C-c C-r=   | Reply.  Write below the quote, then =RET=                       |
 | =!=         | React.  Press =TAB= to see the emojis, and click one            |
 | =C-c C-o M= | Delete your message.  Press =RET= when it asks for a reason     |
-| =C-c C-o E= | Correct your last message, wherever the cursor is              |
+| =C-c C-o E= | Correct your last message: change it at the bottom, then =RET=  |
+
+Before you delete, check that the cursor is on the right message: jabber.el does not say
+which one it will delete.  =C-g= stops it.
 
 To take a reaction back, choose the same emoji again.  =C-c C-o= alone shows a menu:
 
@@ -95,7 +98,9 @@ To take a reaction back, choose the same emoji again.  =C-c C-o= alone shows a m
 3. Press =C-x C-j C-j=, then =C-y= to paste the address, then =RET=.
 4. Turn off encryption in this chat too: =C-c C-e=, then =p=.  Then write.
 
-If someone writes to you first, only step 4 is left before you can answer.
+If someone writes to you first, their address appears at the bottom for a moment.  To
+open the chat, press =C-x C-j C-b=, then =TAB= twice, and click the line that starts with
+that address.  Then do step 4.
 
 *Do not use "Private chat" in the menu of the room.*  What you write there looks sent,
 but nobody gets it.
@@ -103,8 +108,10 @@ but nobody gets it.
 * 6. What is different
 
 - You can correct only your last message in a chat.
-- In a direct message, jabber.el shows your correction even though River cannot do it:
-  you get an error, and the other person still sees the old text.
-- Deleted messages leave a line that says "Message retracted".
+- *In a direct message, do not correct, react or delete.*  jabber.el can show a change,
+  but the other person sees none and still has the message.
+- Deleted messages leave a line that says they were retracted.
+- After you log in, "joined the room" lines show the time of your login, not the time
+  when the person joined.
 - *Be careful with "Retract all by occupant" in the menu:* on one of your own
   messages, it deletes all that you wrote in the room.

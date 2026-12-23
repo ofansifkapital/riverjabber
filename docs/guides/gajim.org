@@ -66,7 +66,7 @@ message.  Three buttons appear: react, reply, and =…= for more.
 
 [[file:images/gajim-menu.png]]
 
-- *Edit…* corrects your message.
+- *Edit…* corrects your message, for one hour after you wrote it.
 - *Retract…* deletes your message in River.
 - *Delete Messages Locally…* only hides it from you.  Everyone else still sees it.
 
@@ -82,6 +82,6 @@ If you do not see the list, click the button with the two people, at the top rig
 
 * 6. What is different
 
-- In a direct message, you cannot edit, react or delete: River cannot do that, or not
-  for riverjabber.  If you try, you get an error, and the other person sees no change.
+- *In a direct message, do not edit, react or delete.*  Gajim shows it as done, but the
+  other person sees no change and still has the message.
 - *Moderate…* is grey, because riverjabber cannot delete other people's messages.
