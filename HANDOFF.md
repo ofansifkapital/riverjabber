@@ -1,46 +1,49 @@
 # Handoff
 
-Written on commit: 5de32dd
+Written on commit: 3ca6d77
 Date: 2026-12-23
-Branch: `claude/direct-messages`, ready for the user to merge
+Branch: `claude/profanity`, ready for the user to merge
 
 ## What we are doing
 
-The remaining work after the port to Slidge 0.6.0. Never skip tests or reviews for
-speed.
+The planned features work. Real use comes next.
+Never skip tests or reviews for speed.
 
 ## Questions for the user
 
 None.
 
-## Next steps, in order
+## Next steps, in order, one session each
 
-1. Have a fresh agent review the last corrections, commit 5de32dd.
-2. Profanity (installed) in the lab.
+1. Have a fresh agent review the last corrections, commit 3ca6d77. Then install
+   riverjabber on this machine by the README, with a new account. The systemd
+   services have never run.
+2. A guide for each client, with screenshots by the lab: log in, register, accept an
+   invitation, enter; write, correct, reply, react, delete; direct messages; what
+   differs. Log in by hand first: the lab scripts it. ImageMagick (installed) draws
+   boxes and underlines (tested).
+3. The user's July history, by the untried steps in DESIGN.md.
 
 Keep README.org's status current.
 
 ## Small things seen
 
-- Two reactions within a second: jabber.el can drop the first (tested).
+- Two reactions within a second: jabber.el can drop the first (source).
 - Reactions vanish while only their own key is missing (source).
-- Typing notices in rooms get an error reply (tested).
+- Nobody has tried Slidge's `create-group`.
 - Registering twice stops the gateway, a Slidge bug (tested).
-- Someone with one key in two rooms: their name flips at every look (tested).
+- One key in two rooms: the name flips at every look (tested).
 - "Member: joined the room" stays if the name was unreadable then (tested).
-- A late key was tested only with the fake.
-- Editing a reply that went out as text, because River had lost the original,
-  removes its quote (tested).
+- Editing a reply that went out as text removes its quote (tested).
 - A new version of River's room contract that lacks a message, but has newer ones,
   could hide it (source).
-- Slidge's `help` also lists `create-group`, which nobody has tried.
 - Direct messages: someone without a nickname in River is not listed, so theirs
-  stay hidden (source). A reply from a client that adds no quote has none (tested).
-  Prosody gives them only to the client with the highest priority (tested).
-- Once, in a private lab room, a deletion did not reach one of two accounts, with
-  no error in the log. Four more runs passed. Perhaps River's stream missed it; the
-  regular look finds it only after someone writes again (source).
-- DM invitations and forged ids were tested only with the fake.
+  stay hidden (source). Prosody gives them only to the client with the highest
+  priority (tested).
+- Once, in a private lab room, a deletion did not reach one of two accounts.
+- Profanity: once, `/msg NAME` opened a chat inside the room, which the gateway
+  refuses. If River refuses a correction, the next one probably fails too (assumed).
+- Late keys, DM invitations and forged ids were tested only with the fake.
 
 ## On this machine only
 
@@ -50,7 +53,7 @@ Keep README.org's status current.
 ~/.local/share/riverjabber-dev/slidge-0.6.0/bin/python lab/busy.py
 ```
 
-Deal the single tests over 15 groups and run five at once (`xargs -P5`): 5 minutes.
-There are two cores, so not with a lab. Both kinds of `lab.py` can run together, 3
-minutes. `busy.py` starts its own Freenet node. `lab.py` needs the real one, which
-does not survive a reboot: start it with the command it prints.
+Deal the tests over 15 groups, five at once (`xargs -P5`): 6 minutes.
+Not together with a lab. One test has the time in its name: leave out its brackets.
+Both kinds of `lab.py` can run together, 4 minutes. `busy.py` starts its own Freenet
+node. `lab.py` needs the real one: start it with the command it prints.
