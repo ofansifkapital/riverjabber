@@ -1,7 +1,6 @@
 # Design
 
-What riverjabber is meant to be, and why. The tests show what is built.
-Facts are tested or from source, unless marked.
+The tests show what is built. Facts are tested or from source, unless marked.
 
 ## Goals
 
@@ -10,7 +9,7 @@ Facts are tested or from source, unless marked.
 - Never duplicate, lose, misdate or reorder a message. The user's local chat
   history is precious.
 - Support private and public rooms.
-- Stay spartan and manageable.
+- Stay spartan.
 
 ## How it works
 
@@ -103,7 +102,7 @@ Slidge's database in `slidge/`.
 - **Room addresses must never become contacts**, which once broke room names.
   Accept only known River members.
 - **The list of people follows River's**, which drops most members once none of
-  the room's newest messages are theirs. They return when they write.
+  the room's newest messages are theirs.
 
 ### Reactions
 
@@ -124,18 +123,20 @@ Slidge's database in `slidge/`.
   them.
 - **The first check shows every DM to the user that River still has**, with its
   original time. Remember each `purge_token`, the DM's id, so none appears twice.
-- **A reply starts with the original as quoted text** (`> like this`), because
-  riverctl cannot link DMs.
-- **Never purge a DM by ourselves.**
-- **Accepted limits:** no edits, reactions or deletions. River refuses people who
-  left or have no post-quantum key. It keeps the newest 100 each way per pair, and
-  300 per room by default.
+- **A reply starts with the original as quoted text**, because riverctl cannot link
+  DMs.
+- **An invitation by DM shows as text**, with the riverctl command to accept it.
+- **Hide a DM that riverctl cannot decrypt**, and retry.
+- **Never purge a DM.**
+- **Accepted limits:** no edits (they get an error), reactions, deletions, or DMs
+  sent elsewhere. River refuses people who left or have no post-quantum key. It
+  keeps the newest 100 each way per pair, and 300 per room by default.
 
 ### Commands
 
-- **Names follow riverctl, with dashes for spaces**, such as `room-list`. Slidge
-  reads only the first word.
-- **`room-create-private` makes no room.** It points to the web app, and says why.
+- **Names follow riverctl, with dashes for spaces.** Slidge reads only the first
+  word.
+- **`room-create-private` makes no room.** It points to the web app.
 - **`invite-create` makes an invitation for one person.**
 - **If a step fails, show the exact riverctl command**, with the account's folder.
 
@@ -144,10 +145,9 @@ Slidge's database in `slidge/`.
 - **The tests are the feature list.** Each expected behaviour has one, named in
   plain words and written before the code. Until it works it is marked `xfail`.
 - **Two layers.** Quick tests start the real gateway between a fake `riverctl` and
-  stand-in XMPP server, so they outlive a Slidge upgrade. The lab runs the real
-  chain: a private Prosody, gateway and clients, with throwaway River
-  identities. It never touches the user's accounts or history. Its data is never
-  committed.
+  stand-in XMPP server. The lab runs the real chain: a private Prosody, gateway and
+  clients, with throwaway River identities. It never touches the user's accounts or
+  history. Its data is never committed.
 - **The lab uses jabber.el, Gajim and Profanity**, because clients differ.
 - **The fake is not evidence.** River's behaviour is checked on the real chain.
 - **Large tests use a local-only Freenet node**, small ones the real network.
