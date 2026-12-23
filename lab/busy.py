@@ -8,7 +8,6 @@ what River has: in a full room, River itself can drop a message that riverctl ca
 sent, if its author was just being removed for being quiet.
 """
 
-import re
 import sqlite3
 import sys
 import time
@@ -96,7 +95,7 @@ class BusyLab(Lab):
                 "SELECT body FROM message WHERE peer = ? AND body LIKE 'round %' "
                 "ORDER BY timestamp, id", (room,))]
 
-    def check_history(self, room):
+    def check_history(self, room_key, room):
         expected = self.in_river
         try:
             self.wait_for("", lambda: len(self.history(room)) >= len(expected), 30)
@@ -104,14 +103,14 @@ class BusyLab(Lab):
             pass
         texts = self.history(room)
         lost, doubled = expected - set(texts), len(texts) - len(set(texts))
-        order = {}
-        for text in texts:
-            number, name = re.fullmatch(r"round (\d+) from (\w+)", text).groups()
-            order.setdefault(name, []).append(int(number))
-        shuffled = [name for name, numbers in order.items() if numbers != sorted(numbers)]
+        # Compare times, because messages of the same moment have no order.
+        when = {m["content"]: m["timestamp"] for m in self.bob(
+            "message", "list", "--limit", "2000", room_key)}
+        times = [when[text] for text in texts if text in when]
+        shuffled = times != sorted(times)
         if lost or doubled or shuffled:
-            raise Failed(f"{len(lost)} lost, {doubled} doubled, {len(shuffled)} people shuffled;"
-                         f" for example {sorted(lost)[:3]} {shuffled[:3]}")
+            raise Failed(f"{len(lost)} lost, {doubled} doubled, shuffled: {shuffled};"
+                         f" for example {sorted(lost)[:3]}")
 
     def check(self):
         room_key = self.create_room()
@@ -138,7 +137,7 @@ class BusyLab(Lab):
 
         for number in range(ROUNDS - 1):
             result = write(number)
-            self.check_history(room)
+            self.check_history(room_key, room)
             step(f"round {number}: {result}; all there once, in order")
 
         self.leave(room)
@@ -146,7 +145,7 @@ class BusyLab(Lab):
         people = len(self.bob("member", "list", room_key))
         time.sleep(2)
         times = {"with messages to catch up on": self.enter(room_key, room)}
-        self.check_history(room)
+        self.check_history(room_key, room)
         step(f"while away: {result}; all there once, in order")
 
         self.leave(room)
@@ -156,7 +155,7 @@ class BusyLab(Lab):
         self.start_gateway()
         starting = self.enter(room_key, room, starting=True)
         time.sleep(5)  # the gateway looks for missed messages after 3 seconds
-        self.check_history(room)
+        self.check_history(room_key, room)
         step("gateway restart: still every message once, in order")
 
         for command in (("member", "list"), ("message", "list"), ("dm", "list")):
