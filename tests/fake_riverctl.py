@@ -317,13 +317,17 @@ def main():
         return print(json.dumps({"room_name": options["--name"], "owner_key": me["key"]}))
 
     if command == "invite accept":
-        key = words[0].removeprefix("invitation-")
+        key = words[0].split("-")[1]
         room = Room(river, key)
         if not room.path.exists():
             fail("Failed to deserialize invitation")
         if key in mine:
             fail(f"You already have an identity for room {key}")
-        me = new_person(options["--nickname"])
+        # An invitation holds the key of the new member.
+        used = river / f"{words[0]}.used"
+        me = json.loads(used.read_text()) if used.exists() else new_person("")
+        me["nickname"] = options["--nickname"]
+        used.write_text(json.dumps(me))
         room.join(me)
         remember(key, me)
         if as_json:

@@ -19,10 +19,11 @@ is not finished:
   written.  When you join a room, its older messages all look new.
 - Reactions are shown under the name of the message's author.
 - Deletions and direct messages do not work yet, and replies are quotes.
-- Use one XMPP account.  A second one would share its River identities.
 
 *If you still have riverjabber from July 2026, do not upgrade yet:* your
-client could store old River messages a second time.
+client could store old River messages a second time.  Your River keys from
+then are in =~/.local/share/riverjabber/= itself, and are not used now.  Do
+not delete them.
 
 * Installation
 
@@ -66,6 +67,12 @@ You need Debian 13, a running [[https://freenet.org/][Freenet]] node, and [[http
    answer =no= to each question.  Then send =invite-accept= with an
    invitation from the [[https://freenet.org/quickstart/][Freenet quickstart page]].  The answer has a link to
    the room.
+
+To be someone else in River, make another XMPP account and repeat steps 4
+and 5 *with a new invitation*.  An invitation contains the new member's key:
+two accounts that use the same one are the same person.  Each account has its own River identities, in a folder with its
+address in =~/.local/share/riverjabber/=.  Back these folders up: River cannot
+give you a lost identity again.
 
 If something does not work, read the log with
 =journalctl --user -u riverjabber=.  While Freenet is not running, the

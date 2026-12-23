@@ -65,15 +65,19 @@ class RiverRoom(LegacyRoom[LegacyParticipant]):
             except TimeoutError:
                 raise XMPPError("remote-server-timeout", "River did not answer in time.")
 
+    async def message(self, command, *arguments):
+        """Run one of the `riverctl message` commands in this room."""
+        return await self._session.riverctl("message", command, "--", self.key, *arguments)
+
     async def on_message(self, message):
         links = [attachment.url for attachment in message.attachments]
         text = "\n".join([*links, message.body] if message.body else links)
         async with self.sending():
             if message.replace:
                 message_id = self.river_id(message.replace)
-                await riverctl("message", "edit", "--", self.key, message_id, text)
+                await self.message("edit", message_id, text)
                 return None
-            answer = await riverctl("message", "send", "--", self.key, text)
+            answer = await self.message("send", text)
         # Slidge stores the message under this id before the stream can go on.
         return answer["message_id"]
 
@@ -81,16 +85,16 @@ class RiverRoom(LegacyRoom[LegacyParticipant]):
         mine = self._session.reactions.setdefault((self.legacy_id, message_id), set())
         async with self.sending():
             for emoji in mine.difference(emojis):
-                await riverctl("message", "unreact", "--", self.key, message_id, emoji)
+                await self.message("unreact", message_id, emoji)
                 mine.remove(emoji)
             for emoji in set(emojis) - mine:
-                await riverctl("message", "react", "--", self.key, message_id, emoji)
+                await self.message("react", message_id, emoji)
                 mine.add(emoji)
 
     async def on_leave(self):
         async with self.sending():
             if await self._session.rooms.find(self.legacy_id):
-                await riverctl("room", "leave", "--", self.key)
+                await self._session.riverctl("room", "leave", "--", self.key)
             if stream := self._session.get_task(self.stream_name):
                 stream.cancel()
 
@@ -103,7 +107,7 @@ class RiverRooms(LegacyBookmarks[RiverRoom]):
 
     async def find(self, room_id):
         """What riverctl knows about a room, or None if the user is not in it."""
-        rooms = await riverctl("room", "list")
+        rooms = await self._session.riverctl("room", "list")
         return next((r for r in rooms if r["owner_key"].lower() == room_id), None)
 
     async def create(self, room_id):
@@ -128,6 +132,9 @@ class RiverSession(BaseSession[LegacyRoster, RiverRooms]):
         super().__init__(user)
         self.reactions = {}  # the user's own, by room and message
 
+    async def riverctl(self, *arguments):
+        return await riverctl(self.user_jid.bare, *arguments)
+
     def room_lock(self, room_id):
         """Keeps River's echo of a message waiting until we know the message's id."""
         return self.lock(("river", room_id))
@@ -135,7 +142,7 @@ class RiverSession(BaseSession[LegacyRoster, RiverRooms]):
     async def login(self):
         while True:
             try:
-                self.rooms_at_login = await riverctl("room", "list")
+                self.rooms_at_login = await self.riverctl("room", "list")
                 return "Connected to River"
             except RiverError as error:
                 log.warning("Waiting for River: %s", error)

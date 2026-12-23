@@ -2,8 +2,6 @@
 
 from slidge.command import Command, CommandAccess
 
-from .riverctl import riverctl
-
 
 class InviteAccept(Command):
     NAME = "Accept a River invitation"
@@ -15,7 +13,7 @@ class InviteAccept(Command):
     async def run(self, session, ifrom, *args):
         if len(args) != 1:
             return self.HELP
-        answer = await riverctl(
+        answer = await session.riverctl(
             "invite", "accept", "--nickname", session.user_jid.node, "--", args[0])
         key = answer["room_owner_key"]
         room = await session.rooms.create(key.lower())
@@ -30,7 +28,7 @@ class RoomList(Command):
     ACCESS = CommandAccess.USER_LOGGED
 
     async def run(self, session, ifrom, *args):
-        rooms = await riverctl("room", "list")
+        rooms = await session.riverctl("room", "list")
         return "\n\n".join(
             f"{room['name']}\nxmpp:{room['owner_key'].lower()}@{self.xmpp.boundjid.bare}?join\n"
             f"Owner key: {room['owner_key']}" for room in rooms) or "You are in no rooms."

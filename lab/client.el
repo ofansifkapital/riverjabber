@@ -8,19 +8,33 @@
 
 (setq jabber-auto-reconnect nil
       jabber-account-list
-      `(("alice@localhost/lab"
-         (:password . "lab")
-         (:network-server . "127.0.0.1")
-         (:port . ,(string-to-number (getenv "LAB_PORT")))
-         (:connection-type . network))))
+      (mapcar (lambda (name)
+                `(,(concat name "@localhost/lab")
+                  (:password . "lab")
+                  (:network-server . "127.0.0.1")
+                  (:port . ,(string-to-number (getenv "LAB_PORT")))
+                  (:connection-type . network)))
+              '("alice" "dave")))
 
 (defvar lab-registered nil)
+(defvar lab-account "alice@localhost")
 
-(defun lab-jc () (car jabber-connections))
+(defun lab-use (name)
+  "Do everything from now on as NAME."
+  (setq lab-account (concat name "@localhost")
+        lab-registered nil))
+
+(defun lab-jc ()
+  (cl-find lab-account jabber-connections
+           :key #'jabber-connection-bare-jid :test #'equal))
 
 (defun lab-register (gateway)
-  (jabber-send-iq (lab-jc) gateway "set" '(query ((xmlns . "jabber:iq:register")))
-                  (lambda (&rest _) (setq lab-registered t)) nil nil nil))
+  "Register once: a second try, while the first is busy, would stop Slidge."
+  (unless lab-registered
+    (setq lab-registered 'waiting)
+    (jabber-send-iq (lab-jc) gateway "set" '(query ((xmlns . "jabber:iq:register")))
+                    (lambda (&rest _) (setq lab-registered t)) nil
+                    (lambda (&rest _) (setq lab-registered nil)) nil)))
 
 ;; A yes or no answer, because connections do not print in one short line.
 (defun lab-connected-p ()
@@ -48,11 +62,13 @@
   "Count TEXT from NICK, an SQL pattern, in the chat history of ROOM."
   (caar (sqlite-select
          (jabber-db-ensure-open)
-         "SELECT count(*) FROM message WHERE peer = ? AND body = ? AND resource LIKE ?"
-         (list room text nick))))
+         "SELECT count(*) FROM message
+          WHERE account = ? AND peer = ? AND body = ? AND resource LIKE ?"
+         (list lab-account room text nick))))
 
 (defun lab-last-reply (gateway)
   (caar (sqlite-select
          (jabber-db-ensure-open)
-         "SELECT body FROM message WHERE peer = ? AND direction = 'in' ORDER BY id DESC"
-         (list gateway))))
+         "SELECT body FROM message
+          WHERE account = ? AND peer = ? AND direction = 'in' ORDER BY id DESC"
+         (list lab-account gateway))))
