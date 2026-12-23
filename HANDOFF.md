@@ -6,43 +6,40 @@ Branch: `claude/profanity`, ready for the user to merge
 
 ## What we are doing
 
-The planned features work. Real use comes next.
-Never skip tests or reviews for speed.
+The features work. Guides and real use come next. Never skip tests or reviews.
 
 ## Questions for the user
 
-None.
+What happens to the July history, see step 3?
 
 ## Next steps, in order, one session each
 
-1. Have a fresh agent review the last corrections, commit 3ca6d77. Then install
-   riverjabber on this machine by the README, with a new account. The systemd
-   services have never run.
-2. A guide for each client, with screenshots by the lab: log in, register, accept an
-   invitation, enter; write, correct, reply, react, delete; direct messages; what
-   differs. Log in by hand first: the lab scripts it. ImageMagick (installed) draws
-   boxes and underlines (tested).
-3. The user's July history, by the untried steps in DESIGN.md.
+1. Have a fresh agent review the last corrections, commit 3ca6d77. Then write a guide
+   for each client, with lab screenshots: log in, register, accept an invitation,
+   enter; write, correct, reply, react, delete; direct messages; what differs. First
+   try the README's installation, whose systemd services have never run, and log in by
+   hand: the lab scripts it. ImageMagick can mark pictures.
+2. The user installs riverjabber on another qube, by the guide.
+3. The July history: perhaps a clean break. If on that qube, decide before step 2.
 
-Keep README.org's status current.
+Keep README.org current.
 
 ## Small things seen
 
 - Two reactions within a second: jabber.el can drop the first (source).
 - Reactions vanish while only their own key is missing (source).
-- Nobody has tried Slidge's `create-group`.
+- Slidge's `create-group` is untried.
 - Registering twice stops the gateway, a Slidge bug (tested).
 - One key in two rooms: the name flips at every look (tested).
 - "Member: joined the room" stays if the name was unreadable then (tested).
 - Editing a reply that went out as text removes its quote (tested).
 - A new version of River's room contract that lacks a message, but has newer ones,
   could hide it (source).
-- Direct messages: someone without a nickname in River is not listed, so theirs
-  stay hidden (source). Prosody gives them only to the client with the highest
-  priority (tested).
-- Once, in a private lab room, a deletion did not reach one of two accounts.
+- Direct messages from someone without a River nickname stay hidden (source).
+  Prosody gives them only to the client with the highest priority (tested).
+- Once, in a private room, a deletion did not reach one of two accounts.
 - Profanity: once, `/msg NAME` opened a chat inside the room, which the gateway
-  refuses. If River refuses a correction, the next one probably fails too (assumed).
+  refuses. After a refused correction, the next probably fails (assumed).
 - Late keys, DM invitations and forged ids were tested only with the fake.
 
 ## On this machine only
