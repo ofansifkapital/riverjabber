@@ -1,4 +1,7 @@
-"""Settings shared by the gateway's modules."""
+"""Settings shared by the gateway's modules.
+
+Not named config: Slidge would read such a module as its own options.
+"""
 
 import os
 
