@@ -1,13 +1,13 @@
 # Design
 
-The tests show what is built. Facts are tested or from source, unless marked.
+Tests show what is built. Facts are tested or from source unless marked.
 
 ## Goals
 
 - Use River rooms from any XMPP client as naturally as slidgnal and matridge do
   for Signal and Matrix. jabber.el matters most.
-- Never duplicate, lose, misdate or reorder a message. The user's local chat
-  history is precious.
+- Never duplicate, lose, misdate or reorder a message. Local chat history is
+  precious.
 - Support private and public rooms.
 - Stay spartan.
 
@@ -26,11 +26,11 @@ Slidge's database in `slidge/`.
 
 ### Foundations
 
-- **Official releases of riverctl and Slidge (0.6.0 or later) only.**
+- **Only official releases of riverctl and Slidge (0.6.0+).**
 - **One person, one machine, loopback only.**
-- **Each XMPP account is a separate River identity**, with the account name as its
-  nickname. `riverctl` keeps one identity per room in each data folder, so every
-  account has its own folder.
+- **Each XMPP account is a separate River identity**, nicknamed after the account.
+  `riverctl` keeps one identity per room in each data folder, so every account has
+  its own.
 - **Using a new invitation for each account is the user's job.** An invitation
   holds the new member's key, so accounts that share one become the same person
   (tested). The gateway does not check.
@@ -49,8 +49,8 @@ Slidge's database in `slidge/`.
 - **Sending holds a lock for that room.** The stream reader waits until
   `message send` has returned its id. River's echo can arrive before or after
   that (tested). A known id is our echo, so skip it.
-- **One lock per room, with a timeout**, so a stuck send cannot block it forever.
-  It also keeps messages in typed order.
+- **One lock per room, with a timeout**, so a stuck send cannot block it.
+  It also keeps typed order.
 - **An unknown message from our own key came from another client.** Show it, as
   the user.
 - **Use River's timestamps**, except those in the future: an author can claim any
@@ -61,8 +61,8 @@ Slidge's database in `slidge/`.
 - **A stream can miss changes or go silent**, when it starts (source) or when
   several people write at once (tested). So look again 2 seconds after the start
   or last activity, and every 10 seconds in silence.
-  Accepted: quick edits can briefly swap.
-- **Show `<encrypted>` until a message's key arrives.**
+  Accepted: quick edits may swap.
+- **Show `<encrypted>` until the key arrives.**
 - **After each message, edit and deletion, check River**, and show an error if it
   failed. riverctl reports success even if River dropped it (tested). Never
   send it again: it could appear twice.
@@ -111,6 +111,7 @@ Slidge's database in `slidge/`.
 - **Take them from `message list`**, 2 seconds later: the stream can repeat old
   ones.
 - **Undo refused ones, and move them to new nicknames**, for jabber.el.
+- **Refuse Slidge's offer of reactions as text**, even for Profanity: too noisy.
 - **Compare emojis without the invisible variation selector, but send it.** Only
   Slidge removes it.
 
@@ -146,7 +147,7 @@ Slidge's database in `slidge/`.
 - **Two layers.** Quick tests start the real gateway between a fake `riverctl` and
   stand-in XMPP server. The lab runs the real chain: a private Prosody, gateway and
   clients, with throwaway River identities. It never touches the user's accounts or
-  history. Its data is never committed.
+  history. Never commit its data.
 - **The lab uses jabber.el, Gajim and Profanity**, because clients differ.
 - **The fake is not evidence.** River's behaviour is checked on the real chain.
 - **Large tests use a local-only Freenet node**, small ones the real network.
