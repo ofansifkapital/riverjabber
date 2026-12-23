@@ -136,6 +136,7 @@ Slidge's database in `slidge/`.
 - **Names follow riverctl, with dashes for spaces**, such as `room-list`. Slidge
   reads only the first word.
 - **`room-create-private` makes no room.** It points to the web app, and says why.
+- **`invite-create` makes an invitation for one person.**
 - **If a step fails, show the exact riverctl command**, with the account's folder.
 
 ### Testing
@@ -172,5 +173,6 @@ Slidge's database in `slidge/`.
 
 ## Wanted later
 
-Bans as the owner's deputy (riverctl can, tested); mentions; XMPP avatars.
-River has no profile pictures, attachments or typing notices yet.
+Joining public rooms by proof of work, and opening or closing your own to it
+(riverctl can, source); bans as the owner's deputy (riverctl can, tested); mentions;
+XMPP avatars. River has no profile pictures, attachments or typing notices yet.

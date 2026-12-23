@@ -342,6 +342,7 @@ class Lab:
         self.check_time(room, late, in_river)
         step("late: older messages still arrive, with River's time")
 
+        self.check_own_room()
         self.check_bans(room_key, room)
 
     def check_gajim(self, room, from_bob, bob, dave, in_river):
@@ -448,6 +449,32 @@ class Lab:
         gone("Edited by River")
         gone("Edited by Gajim")
         step("deletion: of edited messages")
+
+    def check_own_room(self):
+        """alice makes a room and invites bob, all from jabber.el."""
+        self.emacs("lab-say", GATEWAY, "room-create Lab of alice")
+        self.wait_for("the gateway did not create a room", timeout=70, check=lambda:
+                      "invite-create" in self.emacs("lab-last-reply", GATEWAY))
+        answer = self.emacs("lab-last-reply", GATEWAY).strip('"')
+        room = re.search(r"xmpp:(\S+)\?join", answer)[1]
+        room_key = answer.split()[-1]
+        self.join(room)
+        self.emacs("lab-say", GATEWAY, f"invite-create {room_key}")
+        self.wait_for("the gateway made no invitation", lambda:
+                      "An invitation to" in self.emacs("lab-last-reply", GATEWAY))
+        # Emacs prints a line break as a backslash and an n.
+        code = self.emacs("lab-last-reply", GATEWAY).strip('"').split("\\n")[-1]
+        self.bob("invite", "accept", "--nickname", "bob", "--", code)
+        self.receive(room_key, room, "Nice room")
+        self.emacs("lab-send", room, "Thank you")
+        self.wait_for("alice's message did not reach her own room", lambda: any(
+            m["content"] == "Thank you" for m in self.bob("message", "list", room_key)))
+        [alice] = [m for m in self.bob("member", "list", room_key)
+                   if m["verifying_key"] == room_key]
+        name = f"alice.{alice['member_id']}"
+        self.wait_for("alice is not the owner of her room", lambda: self.emacs(
+            "lab-person", room, name).startswith('"owner '))
+        step("room-create, invite-create: alice owns a room, and bob came to it")
 
     def check_bans(self, room_key, room):
         def ban(who):

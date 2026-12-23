@@ -14,7 +14,8 @@ from slidge.util.util import remove_emoji_variation_selector_16 as bare
 from slixmpp.exceptions import XMPPError
 
 from .archive import Archive
-from .commands import InviteAccept, RoomList
+from .commands import (
+    InviteAccept, InviteCreate, RoomCreate, RoomCreatePrivate, RoomList)
 from .people import RiverContacts, RiverParticipant, contact_id, picker_spelling
 from .riverctl import RiverError, riverctl
 from .settings import (
@@ -391,7 +392,9 @@ class RiverGateway(BaseGateway[RiverSession]):
     ROOMS = True
     REGISTRATION_INSTRUCTIONS = "Click Register to link your account."
     REGISTRATION_FIELDS = []
-    COMMANDS = (*BaseGateway.COMMANDS, InviteAccept, RoomList)
+    COMMANDS = (
+        *BaseGateway.COMMANDS, InviteAccept, InviteCreate, RoomCreate, RoomCreatePrivate,
+        RoomList)
 
     async def validate(self, user_jid, registration_form):
         return {}

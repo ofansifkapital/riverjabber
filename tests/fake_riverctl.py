@@ -269,7 +269,8 @@ class Room:
 
 
 def fail(text, status=1):
-    print(f"Error: {text}", file=sys.stderr)
+    # riverctl prints its own errors twice, but not those about wrong arguments.
+    print(*[f"Error: {text}"] * (2 if status == 1 else 1), sep="\n", file=sys.stderr)
     sys.exit(status)
 
 
@@ -337,6 +338,8 @@ def parse(arguments):
             words.extend(rest)
         elif argument in flags:
             options[argument] = True
+        elif argument.startswith("--") and "=" in argument:
+            name, _, options[name] = argument.partition("=")
         elif argument.startswith("-"):
             options[short.get(argument, argument)] = next(rest)
         else:
@@ -415,7 +418,9 @@ def main():
             and not words[1].lstrip("-").isdigit():
         fail("Invalid message ID (expected integer): invalid digit found in string")
 
-    if command == "message stream":
+    if command == "invite create":
+        success(invitation_code=f"invitation-{key}-{random_text(8)}")
+    elif command == "message stream":
         kinds = options.get("--events", "messages,reactions,deletes").split(",")
         stream(room, int(options.get("--initial-messages", 0)),
                [line for kind in kinds for line in KINDS[kind]],
