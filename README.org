@@ -107,9 +107,18 @@ Send these to =riverjabber.localhost= as ordinary messages:
 | Command                  | What it does                               |
 |--------------------------+--------------------------------------------|
 | invite-accept INVITATION | Join a room                                |
+| invite-create ROOM       | Make an invitation for one person          |
+| room-create NAME         | Create a public room that you own          |
+| room-create-private      | Explain how to create a private room       |
 | room-list                | List your rooms, with links to enter them  |
 | leave-group              | Leave a room in River, not only in XMPP    |
 | help                     | List all commands                          |
+
+ROOM is the owner key or the link that =room-list= shows.  Creating a room can
+take a minute.
+
+=leave-group= does not leave a room that you own, because that would delete the
+only copy of its owner key.
 
 * How it works
 

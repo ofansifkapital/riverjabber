@@ -11,7 +11,7 @@ from slidge.util.util import remove_emoji_variation_selector_16 as bare
 
 from .riverctl import command, parse
 from .settings import (
-    INITIAL_MESSAGES, LOOK_INTERVAL, QUIET_DELAY, RECONNECT_DELAY, SIZE_MARGIN)
+    INITIAL_MESSAGES, LOOK_INTERVAL, QUIET_DELAY, RECONNECT_DELAY)
 
 log = logging.getLogger(__name__)
 
@@ -24,6 +24,7 @@ async def follow(session, room_id, key):
     await session.rooms.ready
     while True:
         try:
+            await look_at_settings(session, room_id)
             await look_at_people(session, room_id)
         except Exception:
             log.exception("Cannot see who is in room %s", key)
@@ -53,6 +54,13 @@ async def read_stream(session, room_id, key):
         looking.cancel()
         if process.returncode is None:
             process.kill()
+
+
+async def look_at_settings(session, room_id):
+    """Remember the room's settings from the start: see hide_deleted."""
+    room = session.rooms.get(room_id)
+    async with room.sending():
+        await room.settings_since()
 
 
 async def look_at_people(session, room_id):
@@ -106,24 +114,26 @@ async def hide_deleted(room, messages):
     """Hide messages that are gone from River while it has an older one by their author.
 
     River drops someone's oldest messages first: those that are too old, those of a
-    newcomer who writes many, and all of someone who was banned and came back.
+    newcomer who writes many, and all of someone who was banned and came back. It also
+    drops messages above a new size limit. The list itself can be out of date.
     """
+    listed = {m["message_id"] for m in messages}
+    room.confirm(listed)
     first = {}
     for message in messages:
         first.setdefault(message["author_verifying_key"], message)
     first.pop(None, None)  # those who left
-    oldest = {}
-    for key, message in first.items():
-        person = room.person(message["author"], message["nickname"], key)
-        oldest[person.occupant_id] = time_of(message), person
-    gone = room.archive.gone({m["message_id"] for m in messages},
-                             {who: when for who, (when, _) in oldest.items()})
-    if gone:
-        limit = (await room.config())["max_message_size"]
-        for message_id, who, text in gone:
-            # River also drops what is above the room's limit, which can change.
-            if len(text.encode()) + SIZE_MARGIN <= limit:
-                room.hide(message_id, oldest[who][1])
+    first = {room.occupant_id(m["author"], key): m for key, m in first.items()}
+    unconfirmed, known_since = room.unconfirmed, room.settings_known_since
+    gone = [g for g in room.archive.gone(listed, {w: time_of(m) for w, m in first.items()})
+            if g[0] not in unconfirmed and g[2] > known_since]
+    # Ask for the settings only if they can matter: this runs every few seconds.
+    since = await room.settings_since() if gone else None
+    for message_id, who, when in gone:
+        if when > since:
+            author = first[who]
+            room.hide(message_id, room.person(
+                author["author"], author["nickname"], author["author_verifying_key"]))
 
 
 def deliver_listed(session, room_id, message):

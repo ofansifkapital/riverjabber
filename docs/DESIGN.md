@@ -1,15 +1,15 @@
 # Design
 
 What riverjabber is meant to be, and why. The tests show what is built.
-Facts come from live tests or upstream source, unless marked otherwise.
+Facts are tested or from source, unless marked.
 
 ## Goals
 
 - Use River rooms from any XMPP client as naturally as slidgnal and matridge do
-  for Signal and Matrix. jabber.el is the client that matters most.
+  for Signal and Matrix. jabber.el matters most.
 - Never duplicate, lose, misdate or reorder a message. The user's local chat
   history is precious.
-- Support private rooms as well as public ones.
+- Support private and public rooms.
 - Stay spartan and manageable.
 
 ## How it works
@@ -19,10 +19,9 @@ River (Freenet node) <-> riverctl <-> riverjabber (Slidge) <-> Prosody <-> clien
 ```
 
 riverjabber runs one long `riverctl message stream` per room to receive, and one
-short command per action. The streams start with the gateway, so the archive always
-fills.
-Everything is stored under `~/.local/share/riverjabber/`: a `riverctl` folder for
-each XMPP account, and Slidge's database in `slidge/`.
+short command per action. The streams start with the gateway, so the archive fills.
+`~/.local/share/riverjabber/` holds a `riverctl` folder for each XMPP account, and
+Slidge's database in `slidge/`.
 
 ## Decisions
 
@@ -31,8 +30,8 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Official releases of riverctl and Slidge (0.6.0 or later) only.**
 - **One person, one machine, loopback only.**
 - **Each XMPP account is a separate River identity**, with the account name as its
-  nickname. `riverctl` keeps one identity per room in each data folder, so
-  riverjabber gives every account its own folder.
+  nickname. `riverctl` keeps one identity per room in each data folder, so every
+  account has its own folder.
 - **Using a new invitation for each account is the user's job.** An invitation
   holds the new member's key, so accounts that share one become the same person
   (tested). The gateway does not check.
@@ -65,26 +64,26 @@ each XMPP account, and Slidge's database in `slidge/`.
   several people write at once (tested). So look again 2 seconds after the start
   or last activity, and every 10 seconds in silence.
   Accepted: quick edits can briefly swap.
-- **Show `<encrypted>` until the key to a message arrives**, then the text.
+- **Show `<encrypted>` until the key to a message arrives.**
 - **After each message, edit and deletion, check River**, and show an error if it
   failed. riverctl reports success even if River dropped it (tested). Never
   send it again: it could appear twice.
 - **Undo an edit that failed** by sending the old text: jabber.el does not.
-- **Replay only what the client is missing.** A River room keeps its newest 100
-  messages unless its owner sets another limit, so a long outage can lose some.
-  Accepted.
-- **Slidge's archive has no time limit**, instead of 7 days.
+- **Replay only what the client is missing.** A River room keeps 100 messages by
+  default, so a long outage can lose some. Accepted.
+- **Slidge's archive has no time limit.**
 - **A deletion only hides the message**, and all its edits, or Gajim keeps showing
   it. The local databases keep the text.
-- **A message missing from River's list is deleted only if** an older one by its
-  author stays. Age, bans and limits take the oldest first.
-- **Switching from the July version must not duplicate history.** Contacts change
-  the sender id that jabber.el compares, so replayed old messages could be stored
-  again (not seen). Remove the old River chats from a copy of
-  `jabber.db` first; replay is then safe. If the user
-  keeps them, start without replay. Steps: close Emacs, back up, list the exact
-  chats, get approval, delete with `jabber-db-delete-peer-messages`, check that
-  every other message is unchanged, then swap the copy in and keep the backup.
+- **A message missing from River's list is deleted only if** the list has an older
+  one by its author and a newer one by anyone, and the room's settings are unchanged
+  since. Age, bans and limits take the oldest first; the list can be out of date
+  (source). Accepted: some missed deletions stay unnoticed.
+- **Switching from the July version must not duplicate history.** Sender ids
+  changed, so replay could store old messages again (not seen). First remove the old
+  River chats from a copy of `jabber.db`; if the user keeps them, start without
+  replay. Steps: close Emacs, back up, list the exact chats, get approval, delete
+  with `jabber-db-delete-peer-messages`, check that every other message is
+  unchanged, then swap the copy in and keep the backup.
 - **A stream that stops must not lose or repeat messages.** Kill the old
   `riverctl` before starting another, replay by id, and skip a line that keeps
   failing.
@@ -137,8 +136,8 @@ each XMPP account, and Slidge's database in `slidge/`.
 - **Names follow riverctl, with dashes for spaces**, such as `room-list`. Slidge
   reads only the first word.
 - **`room-create-private` makes no room.** It points to the web app, and says why.
-- **If a step fails, show the exact riverctl command** to run by hand, including
-  the account's folder.
+- **`invite-create` makes an invitation for one person.**
+- **If a step fails, show the exact riverctl command**, with the account's folder.
 
 ### Testing
 
@@ -146,25 +145,25 @@ each XMPP account, and Slidge's database in `slidge/`.
   plain words and written before the code. Until it works it is marked `xfail`.
 - **Two layers.** Quick tests start the real gateway between a fake `riverctl` and
   stand-in XMPP server, so they outlive a Slidge upgrade. The lab runs the real
-  chain: a private Prosody, the gateway and clients, with throwaway River
-  identities. It never touches the user's accounts or history. Its data is never committed.
+  chain: a private Prosody, gateway and clients, with throwaway River
+  identities. It never touches the user's accounts or history. Its data is never
+  committed.
 - **The lab uses jabber.el, Gajim and Profanity**, because clients differ.
 - **The fake is not evidence.** River's behaviour is checked on the real chain.
 - **Large tests use a local-only Freenet node**, small ones the real network.
 
 ### Rooms
 
-- **Own private rooms in River's web app, not in riverjabber.** There, a ban
-  changes the secret, even with the web app closed (tested). In a room made with riverctl, a
-  banned person can still read new messages (tested).
+- **Own private rooms in River's web app.** There, a ban changes the secret, even
+  with it closed; in riverctl's rooms, a banned person still reads new messages
+  (tested).
 - **If the user is banned, say so once and stop listening.** Accepted: no notice
   if only their inviter was banned, while the gateway was off.
 - **Our history keeps a banned person's messages.** River deletes them.
-- **Closing a chat never leaves the River room**; only `leave-group` does.
-- **Everyone has their real role.** River's owner is the owner; everyone else is an
-  ordinary participant who can write.
-- **Hide the notice that a room exposes your address** (status code 100). River
-  never shows it.
+- **Closing a chat never leaves the River room**; only `leave-group` does. It refuses
+  for the owner, who would lose the room's key.
+- **Everyone has their real role**: the owner, or a participant who can write.
+- **Hide the notice that a room exposes your address**. River never shows it.
 - **Keep River's "joined the room" messages** beside the client's own notices,
   which are not stored.
 - **Replies use the XMPP standard, XEP-0461**, in both directions, through
@@ -173,5 +172,6 @@ each XMPP account, and Slidge's database in `slidge/`.
 
 ## Wanted later
 
-Bans as the owner's deputy (riverctl can, tested), mentions, and avatars through the XMPP standard.
-River has no profile pictures, attachments or typing notices yet.
+Joining public rooms by proof of work, and opening or closing your own to it
+(riverctl can, source); bans as the owner's deputy (riverctl can, tested); mentions;
+XMPP avatars. River has no profile pictures, attachments or typing notices yet.

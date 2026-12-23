@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections import defaultdict
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 from slidge import BaseGateway, BaseSession, global_config
 from slidge.room import LegacyBookmarks, LegacyRoom, RoomType
@@ -13,9 +14,10 @@ from slidge.util.util import remove_emoji_variation_selector_16 as bare
 from slixmpp.exceptions import XMPPError
 
 from .archive import Archive
-from .commands import InviteAccept, RoomList
+from .commands import (
+    InviteAccept, InviteCreate, RoomCreate, RoomCreatePrivate, RoomList)
 from .people import RiverContacts, RiverParticipant, contact_id, picker_spelling
-from .riverctl import RiverError, riverctl
+from .riverctl import RiverError, command, riverctl
 from .settings import (
     CHECK_TIMEOUT, INITIAL_MESSAGES, QUOTE_LENGTH, RECONNECT_DELAY, SEND_TIMEOUT)
 from .stream import follow
@@ -90,6 +92,13 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
             user.nickname = name
         return user
 
+    def occupant_id(self, member_id, key):
+        """What Slidge calls someone in this room, or None if they are unknown here."""
+        if self.is_me(key):
+            return "slidge-user"
+        contact = self._session.contacts.get(contact_id(member_id, key))
+        return contact and str(contact.jid)
+
     def member_id(self, occupant_id):
         """The River id of someone, from what Slidge calls them in this room."""
         if occupant_id == "slidge-user":
@@ -108,8 +117,34 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         """The people River lists now."""
         return await self._session.riverctl("member", "list", "--", self.key)
 
-    async def config(self):
-        return await self._session.riverctl("debug", "config", "--", self.key)
+    def remember(self, name, value):
+        """Store something about the room. Another object for it may hold older values."""
+        self._session.rooms.get(self.legacy_id).extra_attributes[name] = value
+
+    def recall(self, name, default=None):
+        return self._session.rooms.get(self.legacy_id).extra_attributes.get(name, default)
+
+    async def settings_since(self):
+        """Since when, at least, the owner has not changed the room's settings."""
+        now = datetime.now(UTC)
+        config = await self._session.riverctl("debug", "config", "--", self.key)
+        # Two devices of the owner can make different ones with the same version.
+        if self.recall("settings", [None])[0] != config:
+            self.remember("settings", [config, now.timestamp()])
+        return self.settings_known_since
+
+    @property
+    def settings_known_since(self):
+        return datetime.fromtimestamp(self.recall("settings", [None, 0])[1], UTC)
+
+    @property
+    def unconfirmed(self):
+        """The user's messages that River may not have: nobody could check."""
+        return self.recall("unconfirmed", [])
+
+    def confirm(self, listed):
+        if listed.intersection(self.unconfirmed):
+            self.remember("unconfirmed", [i for i in self.unconfirmed if i not in listed])
 
     @property
     def banned(self):
@@ -178,6 +213,7 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
                     kept = await self.is_in_river(message_id)
             except (RiverError, TimeoutError):
                 kept = True  # probably; an error would invite the user to send it twice
+                self.remember("unconfirmed", [*self.unconfirmed, message_id])
             if not kept:
                 raise XMPPError("item-not-found", "River lost this message. Send it again.")
         # Slidge stores the message under this id before the stream can go on.
@@ -278,7 +314,13 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
     async def on_leave(self):
         async with self.sending():
             if await self._session.rooms.find(self.legacy_id):
-                await self._session.riverctl("room", "leave", "--", self.key)
+                leave = "room", "leave", "--", self.key
+                if self.is_me(self.key):
+                    raise RiverError(
+                        "You own this room. Leaving it would delete the only copy of its "
+                        "owner key, so riverjabber does not do that.",
+                        command(self._session.user_jid.bare, *leave))
+                await self._session.riverctl(*leave)
             self.stop_listening()
 
 
@@ -356,7 +398,9 @@ class RiverGateway(BaseGateway[RiverSession]):
     ROOMS = True
     REGISTRATION_INSTRUCTIONS = "Click Register to link your account."
     REGISTRATION_FIELDS = []
-    COMMANDS = (*BaseGateway.COMMANDS, InviteAccept, RoomList)
+    COMMANDS = (
+        *BaseGateway.COMMANDS, InviteAccept, InviteCreate, RoomCreate, RoomCreatePrivate,
+        RoomList)
 
     async def validate(self, user_jid, registration_form):
         return {}

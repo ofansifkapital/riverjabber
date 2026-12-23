@@ -1,4 +1,5 @@
 import time
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -115,11 +116,12 @@ def test_a_deletion_while_the_gateway_was_off_is_found_but_nothing_else_is_hidde
         river.do("prune", message_id=message_id)
     river.do("delete", message_id=oops, author=river.owner["key"])
     river.ban(dave)
+    river.write(river.owner, "newest")
     own_gateway.start()
     room.enter()
     assert wait_for(lambda: "oops" not in room.texts(), 6)
     time.sleep(1)
-    assert room.texts() == ["too old", "stays", "from dave"]
+    assert room.texts() == ["too old", "stays", "from dave", "newest"]
 
 
 def test_a_new_client_does_not_see_a_deleted_message(room, river):
@@ -139,8 +141,10 @@ def restart_after(own_gateway, change):
     own_gateway.start()
 
 
-def test_a_deletion_just_after_the_message_is_found_after_a_restart(own_gateway):
+def test_a_missed_deletion_of_the_newest_message_waits_for_a_newer_one(own_gateway):
     river = own_gateway.new_river_room()
+    river.carol = new_person("carol")
+    river.do("join", person=river.carol)
     room = own_gateway.client("alice").join(river)
     river.write(river.owner, "older")
     time.sleep(0.01)  # River orders by the millisecond
@@ -149,7 +153,11 @@ def test_a_deletion_just_after_the_message_is_found_after_a_restart(own_gateway)
     restart_after(own_gateway, lambda: river.do(
         "delete", message_id=oops, author=river.owner["key"]))
     room.enter()
-    assert wait_for(lambda: room.texts() == ["older"], 6)
+    time.sleep(4)
+    # River's answer could also be older than the message.
+    assert room.texts() == ["older", "oops"]
+    river.write(river.carol, "newer")
+    assert wait_for(lambda: room.texts() == ["older", "newer"], 6)
 
 
 def test_someone_banned_who_comes_back_keeps_their_old_messages(own_gateway):
@@ -204,16 +212,141 @@ def test_of_two_messages_at_the_same_moment_neither_is_hidden(room, river):
     assert room.texts() == ["one", "two", "three"]
 
 
-def test_long_messages_stay_when_the_owner_lowers_the_limit(room, river):
+@pytest.mark.parametrize("same_version", [False, True])
+def test_long_messages_stay_when_the_owner_lowers_the_limit(room, river, same_version):
+    """If the owner uses two devices, two different settings can have one version."""
     river.write(river.owner, "older")
     river.write(river.owner, "long " * 50)
     room.message("long " * 50)
     time.sleep(3)
-    river.do("resize", max_message_size=200)
+    river.do("resize", max_message_size=200, same_version=same_version)
     river.write(river.owner, "newer")
     room.message("newer")
     time.sleep(4)
     assert room.texts() == ["older", "long " * 50, "newer"]
+
+
+def test_a_long_message_whose_key_came_late_stays_when_the_limit_is_lowered(room, river):
+    river.write(river.owner, "older")
+    time.sleep(0.01)
+    number = river.write(river.owner, "long " * 100, locked=True)
+    room.message("<encrypted>")
+    river.do("lock", message_id=number, locked=False)
+    room.message("long " * 100)
+    time.sleep(3)
+    river.do("resize", max_message_size=400)
+    river.write(river.owner, "newer")
+    room.message("newer")
+    time.sleep(4)
+    assert room.texts() == ["older", "long " * 100, "newer"]
+
+
+def test_after_a_new_limit_missed_deletions_of_newer_messages_are_found(room, river):
+    river.write(river.owner, "older")
+    time.sleep(0.01)
+    old = river.write(river.owner, "long " * 50)
+    room.message("long " * 50)
+    river.do("resize", max_message_size=200)
+    river.write(river.owner, "one")
+    room.message("one")
+    time.sleep(4)
+    number = river.write(river.owner, "oops")
+    room.message("oops")
+    time.sleep(3)
+    river.do("prune", message_id=number)
+    river.write(river.owner, "two")
+    assert wait_for(lambda: room.texts() == ["older", "long " * 50, "one", "two"], 6)
+    assert room.deletions_seen == [number] != [old]
+
+
+def test_a_missed_deletion_of_a_long_message_is_found_and_told_once(room, river):
+    """River's usual limit is 1000 bytes."""
+    river.write(river.owner, "older")
+    time.sleep(0.01)
+    number = river.write(river.owner, "x" * 990)
+    room.message("x" * 990)
+    time.sleep(3)
+    river.do("prune", message_id=number)
+    river.write(river.owner, "one")
+    assert wait_for(lambda: room.texts() == ["older", "one"], 6)
+    time.sleep(12)  # another look comes after 10 seconds
+    assert room.update().deletions_seen == [number]
+
+
+@pytest.mark.parametrize("ahead", [0, 6, 10**9])
+def test_an_older_copy_of_the_room_hides_nothing(room, river, ahead):
+    """riverctl or Freenet can answer with one, and nothing can bring a message back."""
+    river.write(river.owner, "one")
+    time.sleep(0.01)
+    claimed = datetime.now(UTC) + timedelta(seconds=ahead)  # a clock can be wrong
+    river.write(river.carol, "from carol", timestamp=claimed.isoformat())
+    time.sleep(0.01)
+    then = len(river.changes())
+    for text in ("two", "three"):
+        river.write(river.owner, text)
+        time.sleep(0.01)
+    room.message("three")
+    time.sleep(7)
+    river.make_trouble(list=then)
+    assert wait_for(lambda: "list" not in river.trouble_path.read_text(), 14)
+    time.sleep(3)
+    assert room.texts() == ["one", "from carol", "two", "three"]
+
+
+def test_your_message_is_not_hidden_if_nobody_knows_whether_river_has_it(own_gateway):
+    river = own_gateway.new_river_room()
+    room = own_gateway.client("alice").join(river)
+    room.say("first")
+    time.sleep(16)  # longer than a send may take
+    river.make_trouble(send="lose", list="refuse")
+    room.post("<body>lost</body>")
+    room.message("lost")
+    river.write(river.owner, "newer")
+    time.sleep(4)
+    assert room.texts() == ["first", "lost", "newer"]
+    restart_after(own_gateway, lambda: None)
+    room.enter()
+    time.sleep(4)
+    assert room.texts() == ["first", "lost", "newer"]
+
+
+def test_a_deletion_is_found_once_river_turned_out_to_have_your_message(room, river):
+    room.say("first")
+    time.sleep(16)  # longer than a send may take
+    river.make_trouble(list="refuse")
+    room.say("oops")
+    number = river.message_ids()[-1]
+    time.sleep(4)  # the gateway looks after 2 seconds
+    river.do("prune", message_id=number)
+    river.write(river.owner, "newer")
+    assert wait_for(lambda: room.texts() == ["first", "newer"], 6)
+
+
+def test_your_message_with_the_time_of_a_slow_send_is_not_hidden(room, river):
+    """What you send gets the time when sending was done, later than River's."""
+    river.make_trouble(send="slow")
+    room.say("one")
+    number = river.message_ids()[-1]
+    time.sleep(3)
+    river.write({"key": room.me["key"]}, "two", timestamp=river.time_of(number))
+    river.do("prune", message_id=number)
+    river.write(river.owner, "newer")
+    room.message("newer")
+    time.sleep(4)
+    assert "one" in room.texts()
+
+
+def test_someone_without_a_nickname_in_river_does_not_come_and_go(room, river):
+    """riverctl's list of members leaves them out."""
+    quiet = {**new_person(""), "nickname": None}
+    river.do("join", person=quiet)
+    river.write(quiet, "boo")
+    room.message("boo")
+    time.sleep(4)
+    before = len(room.client.inbox)
+    time.sleep(11)  # another look comes after 10 seconds
+    assert not [e for e in room.client.inbox[before:]
+                if e.tag.endswith("}presence") and quiet["id"] in e.get("from", "")]
 
 
 def deletions_sent(river):

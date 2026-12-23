@@ -192,6 +192,9 @@ class Gateway:
                   for p in self.river.glob("*.room")]
         return next((s for s in states if s.name == name), None)
 
+    def river_at(self, key):
+        return fake_riverctl.Room(self.river, key)
+
     def streams(self, room):
         """The riverctl processes now listening to a room."""
         def alive(pid):

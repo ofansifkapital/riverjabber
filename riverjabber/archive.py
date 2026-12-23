@@ -7,7 +7,7 @@ from slidge.room.archive import MessageArchive
 from slidge.util.util import remove_emoji_variation_selector_16 as bare
 from slixmpp import Message
 from slixmpp.exceptions import XMPPError
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 
 from .settings import SEND_TIMEOUT
 
@@ -84,23 +84,30 @@ class Archive(MessageArchive):
     def gone(self, listed, oldest):
         """Messages that are not listed, but newer than the oldest one of their author.
 
-        `oldest` is {occupant id: time}. Returns [(message id, occupant id, first text)].
+        Something listed must also have reached us after them, or the list may be older
+        than they are. Its time would not tell: anyone can claim any.
+        `oldest` is {occupant id: time}. Returns [(message id, occupant id, time)].
         """
         if not oldest:
             return []
         message = ArchivedMessage
-        recent = (message.room_id == self.room.id, message.timestamp > min(oldest.values()))
+        here = message.room_id == self.room.id
         with self.new_session() as orm:
+            newest = orm.scalar(select(func.max(message.id)).where(
+                here, message.legacy_id.in_(listed))) or 0
+            recent = (here, message.timestamp > min(oldest.values()), message.id < newest)
             found = []
             for m in orm.scalars(select(message).where(*recent, message.legacy_id.is_not(None))):
                 if m.legacy_id in listed or m.occupant_id not in oldest:
                     continue
                 # What the user sent from here has the time when sending it was done.
                 delay = timedelta(seconds=SEND_TIMEOUT if m.origin_id else 0)
-                if m.timestamp.replace(tzinfo=UTC) - delay > oldest[m.occupant_id]:
-                    found.append((m.legacy_id, m.occupant_id, m.body or ""))
+                when = m.timestamp.replace(tzinfo=UTC)
+                if when - delay > oldest[m.occupant_id]:
+                    found.append((m.legacy_id, m.occupant_id, when))
             deletions = found and list(orm.scalars(select(message.payload).where(
-                *recent, message.payload.contains("urn:xmpp:message-retract:1"))))
+                message.room_id == self.room.id, message.timestamp > min(oldest.values()),
+                message.payload.contains("urn:xmpp:message-retract:1"))))
             return [f for f in found if not any(f'"{f[0]}"' in d for d in deletions)]
 
     def is_deleted(self, message_id):
