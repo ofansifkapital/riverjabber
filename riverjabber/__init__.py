@@ -49,16 +49,12 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
 
     def person(self, member_id, nickname, key):
         """The participant for a River member, under their current nickname."""
-        me = self.extra_attributes["me"]
-        if key == me["verifying_key"] or (key is None and member_id == me["member_id"]):
+        if key == self.extra_attributes["me"]["verifying_key"]:
             return self.me(nickname)
         name = f"{nickname}.{member_id}" if nickname else member_id
-        contacts = self._session.contacts
-        if key is None:  # they have left, so do not list them
-            contact = contacts.find(member_id)
-            return (contact and self.participants.get_by_contact(contact)) \
-                or self.participants.create(contact.name if contact else name, contact, temp=True)
-        contact = contacts.add(member_id, key, name)
+        if key is None:  # they have left: do not list them, or guess who they were
+            return self.participants.create(name, temp=True)
+        contact = self._session.contacts.add(member_id, key, name)
         return self.participants.get_by_contact(contact) or self.participants.create(
             name, contact, affiliation=self.affiliation_of(key))
 
@@ -81,8 +77,7 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
 
     async def members(self):
         """The people River lists now."""
-        members = await self._session.riverctl("member", "list", "--", self.key)
-        return [m for m in members if m["verifying_key"]]
+        return await self._session.riverctl("member", "list", "--", self.key)
 
     def update_people(self, members):
         """Make the list of people the same as River's."""

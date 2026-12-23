@@ -34,8 +34,3 @@ class RiverContacts(LegacyRoster[LegacyContact]):
             return self._create(legacy_id, name=name)
         contact.name = name  # also in the room
         return contact
-
-    def find(self, member_id):
-        """The contact with this short id, or None if there is not exactly one."""
-        found = [c for c in self if c.legacy_id.startswith(contact_id(member_id, ""))]
-        return found[0] if len(found) == 1 else None

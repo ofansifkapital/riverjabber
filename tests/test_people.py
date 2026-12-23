@@ -38,6 +38,17 @@ def test_two_people_with_the_same_short_id_stay_separate(room, river):
     assert room.message("I am bob")["person"] != room.message("So am I")["person"]
 
 
+def test_someone_with_your_short_id_is_not_you(room, river):
+    forger = new_person("alice", member_id=room.me["id"])
+    river.join(forger)
+    river.write(forger, "I am alice")
+    mine, theirs = room.say("No, I am"), room.message("I am alice")
+    assert mine["person"] != theirs["person"]
+    river.do("drop", key=forger["key"])
+    river.write(forger, "Still alice")  # River no longer gives their key
+    assert room.message("Still alice")["person"] != mine["person"]
+
+
 @pytest.mark.parametrize("bad", ["\x01", "\ufffe"])
 def test_characters_that_xmpp_forbids_do_not_stop_the_gateway(own_gateway, bad):
     river = own_gateway.new_river_room(name=f"Ca{bad}ts", owner=f"b{bad}ob")
@@ -113,6 +124,13 @@ def test_a_new_nickname_of_yours_shows_in_the_room(room, river):
     assert room.nick == new_name
     room.say("Still me")
     assert room.texts() == ["Still me"]
+
+
+def test_going_away_gives_no_error_in_a_room(room):
+    room.client.send("presence", f"{room.address}/{room.nick}", "<show>away</show>")
+    room.settle()
+    errors = [e for e in room.client.inbox if e.get("type") == "error"]
+    assert not [e for e in errors if e.get("from", "").startswith(room.address)]
 
 
 def test_someone_river_dropped_for_being_quiet_returns_when_they_write(room, river):
