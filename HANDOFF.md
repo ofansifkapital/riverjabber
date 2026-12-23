@@ -1,25 +1,25 @@
 # Handoff
 
-Written on commit: 348ceb5
+Written on commit: fe4a1fe
 Date: 2026-12-23
-Branch for the user to merge: `claude/reactions`
+Branch: `claude/replies-and-deletions`, not ready to merge
 
 ## What we are doing
 
-The remaining bugs and features after the port to Slidge 0.6.0; `pytest -rx`
-lists them, except DMs. Never skip tests or reviews for speed. If time is short,
-step 4 goes first.
+The remaining work after the port to Slidge 0.6.0; `pytest -rx` lists it, except
+DMs. Never skip tests or reviews for speed. If time is short, step 4 goes first.
 
 ## Questions for the user
 
-None.
+None. The user is installing `xvfb` in the template and will say when done.
 
 ## Next steps, in order
 
-1. Standard replies and deletions. A room reply from jabber.el reaches River
-   without its quote or a link (tested); add replies to the lab. jabber.el deletes
-   through `on_moderate`. Simplify `is_shown`. The looks for missed changes skip
-   deletions.
+1. Standard replies and deletions. First put Gajim (Flatpak) in the lab, from the
+   working trial in `~/.local/share/riverjabber-dev/gajim-trial/`; then add
+   replies. From both clients, they reach River without quote or link (tested).
+   jabber.el deletes through `on_moderate`, Gajim with a retraction. Simplify
+   `is_shown`. The looks for missed changes skip deletions.
 2. The commands `room-create`, `room-create-private` (it only explains, see
    DESIGN.md) and failed commands.
 3. DMs. The tag `archive/dm-bridging` has untested wrappers. From the source:
@@ -31,7 +31,7 @@ None.
    - `REPLIES = False` should keep jabber.el's quote.
    - Refuse edits in `on_message`; Slidge can turn them into new DMs.
    - Skip `<sent: ciphertext only>`. DM times are whole seconds.
-4. Profanity (installed) as a second client in the lab.
+4. Profanity (installed) in the lab.
 
 Keep README.org's missing features current.
 
