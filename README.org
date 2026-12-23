@@ -4,7 +4,7 @@
 
 riverjabber is a local XMPP gateway that bridges [[https://freenet.org/][Freenet River]]
 chat rooms to XMPP.  With it, you can participate in River chat rooms
-using any standard XMPP client (Gajim, jabber.el, etc.).
+using any standard XMPP client (Gajim, jabber.el, Profanity, etc.).
 
 The architecture:
 
@@ -14,7 +14,8 @@ The architecture:
 
 riverjabber works for joining rooms, seeing who is there, writing, reading,
 editing, deleting, replying and reacting, in public and private rooms, and for
-direct messages.  It is still young: it was tested with jabber.el and Gajim only.
+direct messages.  It is still young: it was tested with jabber.el, Gajim and
+Profanity only.
 
 *If you still have riverjabber from July 2026, do not upgrade yet:* your
 client could store old River messages a second time.  Your River keys from
@@ -114,6 +115,21 @@ seconds.
 - River keeps the newest 100 messages in each direction, and usually 300 for the
   whole room.  For longer talks, make a private room for two.
 - An invitation to a room arrives as text, with the command to accept it.
+
+** Profanity
+
+Reading, writing, corrections and direct messages work in Profanity 0.15.  Some
+things are different from other clients:
+
+- It has no reactions, and does not show those of others.
+- It cannot delete messages.  If someone else does, a line that says so takes the
+  place of the text.
+- To quote a message, type =>= and press Tab.  In River this is ordinary text, not
+  a reply.  Replies from others show with the quote.
+- When you enter a room, you see its messages of the last day.
+- To write to someone in the room, type =/msg= and their name there.  If you get the
+  error "Expected JID for contact", nothing was sent: use their address instead,
+  from another window.
 
 * Commands
 

@@ -4,9 +4,9 @@
     SLIDGE_ENVIRONMENT/bin/python lab/lab.py [--private] [--keep]
 
 Freenet must be running. Everything else is private to one run: a Prosody, a
-jabber.el, a Gajim (from Flathub) on a virtual screen, a gateway, four new River
-identities (alice and dave in XMPP, bob and carol in River) and a new River room,
-encrypted with --private. --keep leaves it all running until you press Enter.
+jabber.el, a Gajim (from Flathub) on a virtual screen, a Profanity in tmux, a
+gateway, five new River identities (alice, dave and erin in XMPP, bob and carol in
+River) and a new River room, encrypted with --private. --keep leaves it all running until you press Enter.
 """
 
 import argparse
@@ -193,6 +193,34 @@ class Lab:
         """Count the messages on Gajim's screen that have each of these texts."""
         return sum(all(part in texts for part in parts) for texts in self.gajim("shown"))
 
+    def start_profanity(self):
+        self.start("profanity", "env", "TERM=xterm-256color", "tmux", "-D",
+                   "-S", f"{self.home}/tmux.sock", "-f", "/dev/null")
+        self.wait_for("tmux did not start", (self.home / "tmux.sock").exists)
+        self.tmux("new-session", "-d", "-x", "300", "-y", "200",
+                  "profanity", "-l", "DEBUG")  # logs all it sends and receives
+        self.wait_for("Profanity did not start", lambda: "first time" in self.screen())
+
+    def tmux(self, *arguments):
+        return self.run("tmux", "-S", f"{self.home}/tmux.sock", *arguments)
+
+    def screen(self):
+        return self.tmux("capture-pane", "-p")
+
+    def profanity(self, text):
+        """Type TEXT into Profanity, and Enter."""
+        self.tmux("send-keys", "-l", text)
+        self.tmux("send-keys", "Enter")
+
+    def in_profanity(self):
+        """The messages in Profanity's open window, without time, as "name: text"."""
+        lines = [line.strip() for line in self.screen().splitlines()[1:-2]]
+        found = re.split(r"^\d\d:\d\d:\d\d . ", "\n".join(lines), flags=re.M)
+        return [message.rstrip() for message in found[1:]]
+
+    def profanity_shows(self, text):
+        return sum(text in message for message in self.in_profanity())
+
     def start_gateway(self):
         self.start(
             "gateway", str(SLIDGE), "--legacy-module", "riverjabber",
@@ -209,7 +237,7 @@ class Lab:
         ))
         accounts = self.home / "prosody/localhost/accounts"
         accounts.mkdir(parents=True)
-        for name in ("alice", "dave"):
+        for name in ("alice", "dave", "erin"):
             (accounts / f"{name}.dat").write_text('return { password = "lab" }')
         self.start("prosody", "prosody", "--config", str(config), "-F")
         self.wait_for("Prosody did not start",
@@ -252,7 +280,8 @@ class Lab:
         step("receive: bob's message reached jabber.el")
 
         def in_river(text):
-            return [m for m in self.bob("message", "list", room_key) if m["content"] == text]
+            return [m for m in self.bob("message", "list", "--limit", "100", room_key)
+                    if m["content"] == text]
 
         self.emacs("lab-send", room, from_alice)
         self.wait_for("alice's message did not reach River", lambda: in_river(from_alice))
@@ -301,6 +330,7 @@ class Lab:
         self.check_replies(room_key, room, alice, bob, f"dave.{author}", in_river)
         self.check_deletions(room_key, room, in_river)
         self.check_direct_messages(room_key, room, bob)
+        self.check_profanity(room_key, room, bob, in_river)
 
         self.receive(room_key, room, "Deleted meanwhile")
         time.sleep(3)  # the gateway looks at what River has after 2 seconds
@@ -473,6 +503,108 @@ class Lab:
         if in_gajim != 1:
             raise Failed("bob's direct message is not in Gajim exactly once")
         step("direct messages: both ways in Gajim, and each only once")
+
+    def check_profanity(self, room_key, room, bob, in_river):
+        self.start_profanity()
+        for setting in ("/occupants default hide", "/roster hide"):
+            self.profanity(setting)
+        self.profanity(f"/connect erin@localhost server 127.0.0.1 port {self.client_port}"
+                       " tls disable")
+        self.wait_for("Profanity does not ask for the password",
+                      lambda: "Enter password:" in self.screen())
+        self.profanity("lab")
+        self.wait_for("Profanity did not connect",
+                      lambda: self.profanity_shows("logged in successfully"))
+
+        self.profanity(f"/msg {GATEWAY} register")
+        for answered in range(20):
+            self.wait_for("the gateway did not go on with the registration", lambda:
+                          self.profanity_shows("(or 'abort')") > answered
+                          or self.profanity_shows("Success, welcome!"))
+            if self.profanity_shows("Success, welcome!"):
+                break
+            self.profanity("no")
+        code = self.bob("invite", "create", room_key)["invitation_code"]
+        self.profanity(f"invite-accept {code}")
+        self.wait_for("the gateway did not accept erin's invitation",
+                      lambda: self.profanity_shows(f"xmpp:{room}?join"))
+        step("Profanity: erin registers and accepts an invitation, by chat")
+
+        def shows(message):
+            self.wait_for(f"Profanity does not show {message!r} once",
+                          lambda: self.in_profanity().count(message) == 1)
+
+        def reaches_river(text):
+            self.wait_for(f"{text!r} did not reach River once",
+                          lambda: len(in_river(text)) == 1)
+            return in_river(text)[0]
+
+        question, hello = "Who is there? ✓", "Hello from Profanity ✓"
+        self.profanity(f"/join {room} nick me")
+        self.wait_for("Profanity did not enter the room",
+                      lambda: self.profanity_shows("You have joined the room as erin."))
+        self.bob("message", "send", room_key, question)
+        shows(f"{bob}: {question}")
+        self.profanity(hello)
+        erin = f"erin.{reaches_river(hello)['author']}"
+        self.wait_for("erin's message did not reach jabber.el", lambda: self.emacs(
+            "lab-stored", room, hello, erin) == "1")
+        step("Profanity: erin reads and writes in the room")
+
+        self.profanity("/correct Corrected ✓")
+        message_id = reaches_river("Corrected ✓")["message_id"]
+        if in_river(hello):
+            raise Failed("erin's correction became a new message")
+        question_id = in_river(question)[0]["message_id"]
+        self.bob("message", "edit", room_key, question_id, "Who is it? ✓")
+        shows(f"{bob}: Who is it? ✓")
+        self.bob("message", "react", room_key, question_id, "🎉")
+        self.bob("message", "reply", room_key, message_id, "Welcome, erin")
+        answer = f"{bob}: > {erin}:\n> Corrected ✓\nWelcome, erin"
+        shows(answer)
+        self.bob("message", "send", room_key, "Oops, erin")
+        shows(f"{bob}: Oops, erin")
+        self.bob("message", "delete", room_key, in_river("Oops, erin")[0]["message_id"])
+        self.wait_for("Profanity still shows a deleted message",
+                      lambda: not self.profanity_shows("Oops, erin"))
+        # Profanity completes ">" to a quote of the newest message.
+        self.bob("message", "send", room_key, "Tea, erin?")
+        shows(f"{bob}: Tea, erin?")
+        self.tmux("send-keys", "-l", ">")
+        self.tmux("send-keys", "Tab")
+        self.wait_for("Profanity does not quote", lambda: "\n> Tea, erin?" in self.screen())
+        self.tmux("send-keys", "M-Enter")
+        self.profanity("Yes, please")
+        self.wait_for("erin's quote did not reach River", lambda: any(
+            re.fullmatch(r"> Tea, erin\?\n+Yes, please", m["content"])
+            for m in self.bob("message", "list", room_key)))
+        step("Profanity: corrections, replies, quotes and deletions")
+
+        self.profanity("/close")
+        time.sleep(2)  # Profanity mixes up leaving and coming back at once
+        self.profanity(f"/join {room} nick me")
+        for message in (f"{bob}: Who is it? ✓", f"{erin}: Corrected ✓", answer):
+            shows(message)
+        for text in (question, hello, "Oops, erin", "retracted the message", "🎉"):
+            if self.profanity_shows(text):
+                raise Failed(f"after coming back, Profanity shows {text!r}")
+        step("Profanity: coming back shows each message once, as it is now")
+
+        [me] = [m["verifying_key"] for m in self.bob("member", "list", room_key)
+                if m["member_id"] == erin.rpartition(".")[2]]
+        self.bob("dm", "send", "--", room_key, me, "Psst, erin")
+        self.profanity(f"/msg {bob}")  # from the room, by nickname
+        self.wait_for("bob's direct message did not reach Profanity",
+                      lambda: self.profanity_shows("Psst, erin"), 25)
+        self.profanity("Yes, says erin")
+        self.wait_for("erin's direct message did not reach bob", lambda: [
+            m["body"] for t in self.bob("dm", "list", "--limit", "200", room_key)
+            for m in t["messages"]].count("Yes, says erin") == 1)
+        time.sleep(12)  # the next look would show an unwanted second copy
+        for text in ("Psst, erin", "Yes, says erin"):
+            if self.profanity_shows(text) != 1:
+                raise Failed(f"Profanity does not show {text!r} once")
+        step("Profanity: direct messages both ways, each once")
 
     def has_shown(self, token):
         """Whether the gateway passed on this direct message."""
@@ -706,6 +838,7 @@ class Lab:
             } == {e: sorted(ids) for e, ids in in_river_now.items()})
             # jabber.el works out the next change from what it shows.
             self.wait_for_reactions(room, text, shown)
+            time.sleep(1)  # jabber.el counts in whole seconds, and can drop the first of two
 
         self.bob("message", "react", room_key, message_id, "❤️", who="carol")
         self.wait_for_reactions(room, text, f"{carol} ❤️")
@@ -784,12 +917,16 @@ def run(lab, keep=False):
             passed = True
         except (Failed, subprocess.TimeoutExpired) as error:
             print(f"FAIL  {error}")
-            try:
-                lab.gajim("picture", f"{lab.home}/gajim/screen.png")
-            except (Failed, OSError):
-                pass  # Gajim was not running
+            for picture in (
+                    lambda: lab.gajim("picture", f"{lab.home}/gajim/screen.png"),
+                    lambda: (lab.home / "profanity.txt").write_text(lab.screen())):
+                try:
+                    picture()
+                except (Failed, OSError):
+                    pass  # that client was not running
         if keep:
-            input(f"emacsclient -s {lab.home}/emacs.sock -c\nPress Enter to stop. ")
+            input(f"emacsclient -s {lab.home}/emacs.sock -c\n"
+                  f"tmux -S {lab.home}/tmux.sock attach\nPress Enter to stop. ")
     finally:
         # A second signal must not cut the clean-up short.
         for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
