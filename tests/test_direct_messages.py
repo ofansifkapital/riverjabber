@@ -376,9 +376,9 @@ def test_an_answer_goes_to_a_room_that_you_did_not_leave_by_hand(own_gateway):
     cats.join(carol)
     dogs.join(carol)
     alice = own_gateway.client("alice")
-    alice.join(cats)
-    alice.join(dogs)
     chat = ClientChat(alice, carol)
+    for there in alice.join(cats), alice.join(dogs):
+        assert wait_for(lambda: f"carol.{carol['id']}" in there.update().people, 6)
     own_gateway.stop()
     folder = next(own_gateway.home.rglob("rooms.json")).parent
     subprocess.run([str(own_gateway.riverctl), "--config-dir", str(folder), "--format", "json",
@@ -386,8 +386,8 @@ def test_an_answer_goes_to_a_room_that_you_did_not_leave_by_hand(own_gateway):
                    env={"FAKE_RIVER": str(own_gateway.river)})
     own_gateway.start()
     chat.say("Hello")
-    assert wait_for(lambda: sent(dogs)) == [("Hello", carol["key"])]
-    assert not chat.errors()
+    wait_for(lambda: sent(dogs) or chat.errors(), 10)
+    assert (sent(dogs), chat.errors()) == ([("Hello", carol["key"])], [])
 
 
 def test_an_answer_goes_to_the_room_where_they_wrote(room, river, carol, shared_gateway):
