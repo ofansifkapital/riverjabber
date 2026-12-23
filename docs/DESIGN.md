@@ -30,12 +30,11 @@ each XMPP account, and Slidge's database in `slidge/`.
 
 ### Foundations
 
-- **Official releases of Slidge and riverctl only.** We keep no copies of them.
-  Slidge is 0.6.0 or later.
+- **Official releases of riverctl and Slidge (0.6.0 or later) only.**
 - **One person, one machine, loopback only.**
 - **Each XMPP account is a separate River identity**, with the account name as its
   nickname. `riverctl` keeps one identity per room in each data folder, so
-  riverjabber gives every account its own folder and always picks the right one.
+  riverjabber gives every account its own folder.
 - **Using a new invitation for each account is the user's job.** An invitation
   holds the new member's key, so accounts that share one become the same person
   (tested). The gateway does not check.
@@ -155,6 +154,7 @@ each XMPP account, and Slidge's database in `slidge/`.
   with throwaway River identities. It never touches the user's accounts or history.
 - **The fake is not evidence.** How River behaves is checked on the
   real chain.
+- **Large tests use a local-only Freenet node**, small ones the real network.
 - **Check replies in rooms and DMs on the real chain**, from jabber.el and
   Profanity.
 - **The lab's setup script lives in the repository**; its keys and data do not.
