@@ -48,6 +48,7 @@ class State:
         self.bans = []  # as `debug bans` lists them
         self.messages = {}
         self.max_message_size = 1000
+        self.configuration_version = 1
 
     def apply(self, change):
         return getattr(self, "on_" + change["do"])(**change["with"])
@@ -126,6 +127,7 @@ class State:
     def on_resize(self, max_message_size):
         """The owner sets a new limit, and River drops the messages above it."""
         self.max_message_size = max_message_size
+        self.configuration_version += 1
         self.messages = {i: m for i, m in self.messages.items()
                          if len(m["content"].encode()) <= max_message_size}
         return []
@@ -231,6 +233,12 @@ class Room:
         self.do("message", message_id=message_id, author=person["key"], content=content,
                 timestamp=timestamp or now(), reply_to=reply_to, locked=locked)
         return message_id
+
+    def message_ids(self):
+        return list(self.state().messages)
+
+    def time_of(self, message_id):
+        return self.state().messages[message_id]["timestamp"]
 
     def write_garbage(self):
         """Something the gateway cannot handle."""
@@ -414,6 +422,10 @@ def main():
                "--subscribe" in options or "-s" in options)
     elif command == "message list":
         state = room.state()
+        if isinstance(trouble, int):  # a copy with only so many changes
+            state = State(key)
+            for change in room.changes()[:trouble]:
+                state.apply(change)
         print(json.dumps([state.line(None, i)
                           for i in state.newest(int(options.get("--limit", 20)))
                           if "garbage" not in state.messages[i]]))
@@ -452,11 +464,14 @@ def main():
     elif command == "member list":
         print(json.dumps([{"member_id": p["id"], "nickname": p["nickname"],
                            "verifying_key": p["key"], "invited_by": None}
-                          for p in room.state().members.values()]))
+                          for p in room.state().members.values()
+                          if p["nickname"] is not None]))  # as riverctl does
     elif command == "debug bans":
         print(json.dumps(room.state().bans))
     elif command == "debug config":
-        print(json.dumps({"max_message_size": room.state().max_message_size}))
+        state = room.state()
+        print(json.dumps({"max_message_size": state.max_message_size,
+                          "configuration_version": state.configuration_version}))
     elif command == "room leave":
         del mine[key]
         mine_path.write_text(json.dumps({"rooms": mine}))

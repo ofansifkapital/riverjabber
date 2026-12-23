@@ -81,15 +81,17 @@ class Archive(MessageArchive):
         return message["reply"].strip_fallback_content() if "reply" in message \
             else message["body"]
 
-    def gone(self, listed, oldest):
+    def gone(self, listed, oldest, newest):
         """Messages that are not listed, but newer than the oldest one of their author.
 
-        `oldest` is {occupant id: time}. Returns [(message id, occupant id, first text)].
+        They must also be older than `newest`, or the list may be older than they are.
+        `oldest` is {occupant id: time}. Returns [(message id, occupant id, time)].
         """
         if not oldest:
             return []
         message = ArchivedMessage
-        recent = (message.room_id == self.room.id, message.timestamp > min(oldest.values()))
+        recent = (message.room_id == self.room.id, message.timestamp > min(oldest.values()),
+                  message.timestamp < newest)
         with self.new_session() as orm:
             found = []
             for m in orm.scalars(select(message).where(*recent, message.legacy_id.is_not(None))):
@@ -97,10 +99,12 @@ class Archive(MessageArchive):
                     continue
                 # What the user sent from here has the time when sending it was done.
                 delay = timedelta(seconds=SEND_TIMEOUT if m.origin_id else 0)
-                if m.timestamp.replace(tzinfo=UTC) - delay > oldest[m.occupant_id]:
-                    found.append((m.legacy_id, m.occupant_id, m.body or ""))
+                when = m.timestamp.replace(tzinfo=UTC)
+                if when - delay > oldest[m.occupant_id]:
+                    found.append((m.legacy_id, m.occupant_id, when))
             deletions = found and list(orm.scalars(select(message.payload).where(
-                *recent, message.payload.contains("urn:xmpp:message-retract:1"))))
+                message.room_id == self.room.id, message.timestamp > min(oldest.values()),
+                message.payload.contains("urn:xmpp:message-retract:1"))))
             return [f for f in found if not any(f'"{f[0]}"' in d for d in deletions)]
 
     def is_deleted(self, message_id):

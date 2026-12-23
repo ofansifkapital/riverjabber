@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections import defaultdict
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 from slidge import BaseGateway, BaseSession, global_config
 from slidge.room import LegacyBookmarks, LegacyRoom, RoomType
@@ -90,6 +91,13 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
             user.nickname = name
         return user
 
+    def occupant_id(self, member_id, key):
+        """What Slidge calls someone in this room, or None if they are unknown here."""
+        if self.is_me(key):
+            return "slidge-user"
+        contact = self._session.contacts.get(contact_id(member_id, key))
+        return contact and str(contact.jid)
+
     def member_id(self, occupant_id):
         """The River id of someone, from what Slidge calls them in this room."""
         if occupant_id == "slidge-user":
@@ -108,8 +116,34 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         """The people River lists now."""
         return await self._session.riverctl("member", "list", "--", self.key)
 
-    async def config(self):
-        return await self._session.riverctl("debug", "config", "--", self.key)
+    def remember(self, name, value):
+        """Store something about the room. Another object for it may hold older values."""
+        self._session.rooms.get(self.legacy_id).extra_attributes[name] = value
+
+    def recall(self, name, default=None):
+        return self._session.rooms.get(self.legacy_id).extra_attributes.get(name, default)
+
+    async def settings_since(self):
+        """Since when, at least, the owner has not changed the room's settings."""
+        now = datetime.now(UTC)
+        config = await self._session.riverctl("debug", "config", "--", self.key)
+        version = config["configuration_version"]
+        if self.recall("settings", [None])[0] != version:
+            self.remember("settings", [version, now.timestamp()])
+        return self.settings_known_since
+
+    @property
+    def settings_known_since(self):
+        return datetime.fromtimestamp(self.recall("settings", [None, 0])[1], UTC)
+
+    @property
+    def unconfirmed(self):
+        """The user's messages that River may not have: nobody could check."""
+        return self.recall("unconfirmed", [])
+
+    def confirm(self, listed):
+        if listed.intersection(self.unconfirmed):
+            self.remember("unconfirmed", [i for i in self.unconfirmed if i not in listed])
 
     @property
     def banned(self):
@@ -178,6 +212,7 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
                     kept = await self.is_in_river(message_id)
             except (RiverError, TimeoutError):
                 kept = True  # probably; an error would invite the user to send it twice
+                self.remember("unconfirmed", [*self.unconfirmed, message_id])
             if not kept:
                 raise XMPPError("item-not-found", "River lost this message. Send it again.")
         # Slidge stores the message under this id before the stream can go on.
