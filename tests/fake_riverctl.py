@@ -123,6 +123,8 @@ class State:
         return []
 
     def on_react(self, message_id, author, emoji):
+        if message_id not in self.messages:
+            return []
         reactors = self.messages[message_id]["reactors"]
         if author in reactors.get(emoji, []):
             return []
@@ -130,6 +132,8 @@ class State:
         return [self.line("reaction", message_id)]
 
     def on_unreact(self, message_id, author, emoji):
+        if message_id not in self.messages:
+            return []
         reactors = self.messages[message_id]["reactors"]
         if author not in reactors.get(emoji, []):
             return []
@@ -160,8 +164,10 @@ class State:
         author = self.known[message["author"]]
         if message["author"] not in self.members:
             author = {**author, "key": None, "nickname": None}
-        reactors = {emoji: [self.members[k]["id"] for k in keys if k in self.members]
-                    for emoji, keys in message["reactors"].items()}
+        # riverctl cannot read reactions without the key either.
+        reactors = {} if message["locked"] else {
+            emoji: [self.members[k]["id"] for k in keys if k in self.members]
+            for emoji, keys in message["reactors"].items()}
         line = {
             "author": author["id"], "author_verifying_key": author["key"],
             "message_id": message_id, "nickname": author["nickname"],
@@ -231,7 +237,9 @@ class Room:
 
     def make_trouble(self, **trouble):
         """For example send="hang"; the next matching command takes it."""
-        self.trouble_path.write_text(json.dumps(trouble))
+        whole = self.trouble_path.with_suffix(f".{os.getpid()}")
+        whole.write_text(json.dumps(trouble))
+        whole.replace(self.trouble_path)  # so that nobody reads half of it
 
     def take_trouble(self, command):
         try:
@@ -240,7 +248,7 @@ class Room:
             return None
         found = trouble.pop(command, None)
         if found is not None:
-            self.trouble_path.write_text(json.dumps(trouble))
+            self.make_trouble(**trouble)
         return found
 
 
@@ -426,8 +434,6 @@ def main():
         success(action="delete")
     elif command in ("message react", "message unreact"):
         action = command.split()[1]
-        if words[1] not in room.state().messages:
-            fail("Message not found")
         room.do(action, message_id=words[1], author=me["key"], emoji=words[2])
         success(action=action, emoji=words[2])
     elif command == "member list":

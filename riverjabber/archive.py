@@ -2,6 +2,7 @@
 
 from slidge.db.models import ArchivedMessage
 from slidge.room.archive import MessageArchive
+from slidge.util.util import remove_emoji_variation_selector_16 as bare
 from slixmpp.exceptions import XMPPError
 from sqlalchemy import or_, select
 
@@ -64,3 +65,18 @@ class Archive(MessageArchive):
                            or_(*(message.stanza_id.endswith(n, autoescape=True) for n in names)))
                 .order_by(message.id.desc()).limit(1))
             return (edit or original).body
+
+    def reactions(self, message_ids=None, occupant_id=None):
+        """The reactions we last sent, as {message id: {occupant id: emojis}}."""
+        message = ArchivedMessage
+        query = select(message.reaction_id, message.occupant_id, message.reaction_emojis).where(
+            message.room_id == self.room.id, message.reaction_id.is_not(None))
+        if message_ids is not None:
+            query = query.where(message.reaction_id.in_(message_ids))
+        if occupant_id is not None:
+            query = query.where(message.occupant_id == occupant_id)
+        sent = {}
+        with self.new_session() as orm:
+            for message_id, occupant, emojis in orm.execute(query.order_by(message.id)):
+                sent.setdefault(message_id, {})[occupant] = {bare(e) for e in emojis or ()}
+        return sent

@@ -1,14 +1,14 @@
 # Handoff
 
-Written on commit: fb5579f
+Written on commit: 348ceb5
 Date: 2026-12-23
-Branch for the user to merge: `claude/late-messages`
+Branch for the user to merge: `claude/reactions`
 
 ## What we are doing
 
 The remaining bugs and features after the port to Slidge 0.6.0; `pytest -rx`
-lists them. Never skip tests or reviews for speed. If time is short, step 4 goes
-first.
+lists them, except DMs. Never skip tests or reviews for speed. If time is short,
+step 4 goes first.
 
 ## Questions for the user
 
@@ -16,10 +16,10 @@ None.
 
 ## Next steps, in order
 
-1. Reactions, standard replies and deletions. A room reply from jabber.el reaches
-   River without its quote or a link (tested); add replies to the lab. jabber.el
-   deletes through `on_moderate`. Simplify `is_shown`. The looks for missed changes
-   skip reactions and deletions; `message list` has the `reactors`.
+1. Standard replies and deletions. A room reply from jabber.el reaches River
+   without its quote or a link (tested); add replies to the lab. jabber.el deletes
+   through `on_moderate`. Simplify `is_shown`. The looks for missed changes skip
+   deletions.
 2. The commands `room-create`, `room-create-private` (it only explains, see
    DESIGN.md) and failed commands.
 3. DMs. The tag `archive/dm-bridging` has untested wrappers. From the source:
@@ -37,9 +37,11 @@ Keep README.org's missing features current.
 
 ## Small things seen
 
+- Two reactions within a second: jabber.el can drop the first (tested).
+- Reactions vanish while only their own key is missing (source).
 - Typing notices get an error reply (tested).
 - Registering twice stops the gateway, a Slidge bug (tested).
-- Someone with one key in two rooms gets one nickname in both (tested).
+- Someone with one key in two rooms: their name flips at every look (tested).
 - "Member: joined the room" stays if the name was unreadable then (tested).
 - A late key was tested only with the fake.
 
@@ -51,6 +53,6 @@ Keep README.org's missing features current.
 ~/.local/share/riverjabber-dev/slidge-0.6.0/bin/python lab/busy.py
 ```
 
-Run the tests as five groups at once; seven are slower. Not with a lab. `busy.py`
-starts its own Freenet node. The other lab needs the real one, which does not
-survive a reboot: start it with the command `lab.py` prints.
+Run the tests as five groups at once; seven are slower. Not with a lab. Both kinds
+of `lab.py` can run together. `busy.py` starts its own Freenet node. `lab.py` needs
+the real one, which does not survive a reboot: start it with the command it prints.

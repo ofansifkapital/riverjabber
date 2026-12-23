@@ -4,9 +4,12 @@ import asyncio
 import json
 import logging
 import re
+from collections import defaultdict
 from datetime import UTC, datetime
 from subprocess import PIPE
 from textwrap import indent
+
+from slidge.util.util import remove_emoji_variation_selector_16 as bare
 
 from .riverctl import command, parse
 from .settings import INITIAL_MESSAGES, LOOK_INTERVAL, QUIET_DELAY, RECONNECT_DELAY
@@ -93,8 +96,10 @@ async def look_for_missed(session, room_id, activity):
 async def look_at_messages(session, room_id):
     room = session.rooms.get(room_id)
     async with room.sending():
-        for message in await room.newest_messages():
+        messages = await room.newest_messages()
+        for message in messages:
             deliver_listed(session, room_id, message)
+        show_reactions(session.rooms.get(room_id), messages)
 
 
 def deliver_listed(session, room_id, message):
@@ -126,10 +131,8 @@ def show(room, event):
         else:
             room.remove_person(event["member"], event["member_verifying_key"])
         return
-    author = event["author"], event["nickname"], event["author_verifying_key"]
     if kind == "reaction":
-        room.person(*author).react(message_id, event["reactions"])
-        return
+        return  # the next look shows it; this event can be old, or lack a key
 
     if not event["content"]:
         return  # XMPP has no empty messages, so Slidge would not remember it
@@ -142,7 +145,7 @@ def show(room, event):
         return  # the echo of our own message, or a replay
     if known and event["content"] == UNREADABLE:
         return  # keep the text we have
-    person = room.person(*author)
+    person = room.person(event["author"], event["nickname"], event["author_verifying_key"])
     text = event["content"]
     if event["reply_to"]:
         quote = indent(event["reply_to"]["preview"], "> ", lambda line: True)
@@ -154,8 +157,6 @@ def show(room, event):
             f"{person.nickname}: {text}", message_id, when=time_of(event))
     else:
         person.send_text(text, message_id, when=time_of(event))
-        if event["reactions"]:
-            person.react(message_id, event["reactions"])
 
 
 def is_shown(room, event):
@@ -171,6 +172,28 @@ def is_shown(room, event):
         # A replay, not a new edit. Its quote changes when the original does.
         shown.append(re.sub(r"\A(> .*\n)+\n", "", shown[0]))
     return content.strip() in [text.strip() for text in shown]
+
+
+def show_reactions(room, messages):
+    """Send an update for everyone whose reactions are not what we last sent."""
+    sent = room.archive.reactions([m["message_id"] for m in messages])
+    changes = []
+    for message in messages:
+        if message["content"] == UNREADABLE:
+            continue  # riverctl cannot read its reactions either
+        message_id, now = message["message_id"], defaultdict(set)
+        for emoji, member_ids in message["reactors"].items():
+            for member_id in member_ids if bare(emoji) else ():
+                now[member_id].add(bare(emoji))
+        before = {room.member_id(o): emojis for o, emojis in sent.get(message_id, {}).items()}
+        changes += [(message_id, member_id, now[member_id]) for member_id in {*now, *before}
+                    if now[member_id] != before.get(member_id, set())]
+    if not changes:
+        return
+    people = {room.member_id(p.occupant_id): p for p in room.participants}
+    for message_id, member_id, emojis in changes:
+        if member_id in people and room.first_text(message_id) is not None:
+            people[member_id].react(message_id, emojis)
 
 
 def time_of(event):

@@ -7,11 +7,12 @@ from contextlib import asynccontextmanager
 
 from slidge import BaseGateway, BaseSession, global_config
 from slidge.room import LegacyBookmarks, LegacyRoom, RoomType
+from slidge.util.util import remove_emoji_variation_selector_16 as bare
 from slixmpp.exceptions import XMPPError
 
 from .archive import Archive
 from .commands import InviteAccept, RoomList
-from .people import RiverContacts, RiverParticipant, contact_id
+from .people import RiverContacts, RiverParticipant, contact_id, picker_spelling
 from .riverctl import RiverError, riverctl
 from .settings import CHECK_TIMEOUT, INITIAL_MESSAGES, RECONNECT_DELAY, SEND_TIMEOUT
 from .stream import follow
@@ -72,6 +73,12 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
             self.user_nick = name
             user.nickname = name
         return user
+
+    def member_id(self, occupant_id):
+        """The River id of someone, from what Slidge calls them in this room."""
+        if occupant_id == "slidge-user":
+            return self.extra_attributes["me"]["member_id"]
+        return occupant_id.partition(".")[0].upper()
 
     def affiliation_of(self, key):
         return "owner" if key == self.key else "member"
@@ -184,14 +191,25 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
             raise
 
     async def on_react(self, message_id, emojis, thread=None):
-        mine = self._session.reactions.setdefault((self.legacy_id, message_id), set())
-        async with self.sending():
-            for emoji in mine.difference(emojis):
-                await self.message("unreact", message_id, emoji)
-                mine.remove(emoji)
-            for emoji in set(emojis) - mine:
-                await self.message("react", message_id, emoji)
-                mine.add(emoji)
+        user = self.participants.get_user()
+        try:
+            async with self.sending():
+                message = next((m for m in await self.newest_messages()
+                                if m["message_id"] == message_id), None)
+                if message is None:
+                    raise XMPPError("item-not-found", "River no longer has this message.")
+                my_id = self.extra_attributes["me"]["member_id"]
+                mine = [e for e, ids in message["reactors"].items() if my_id in ids]
+                for emoji in mine:
+                    if bare(emoji) not in emojis:
+                        await self.message("unreact", message_id, emoji)
+                for emoji in set(emojis).difference(map(bare, mine)):
+                    await self.message("react", message_id, picker_spelling(emoji))
+        except Exception:
+            # The client already stored the new ones, and does not undo that by itself.
+            sent = self.archive.reactions([message_id]).get(message_id, {})
+            user.react(message_id, sent.get(user.occupant_id, ()))
+            raise
 
     async def on_leave(self):
         async with self.sending():
@@ -235,7 +253,6 @@ class RiverRooms(LegacyBookmarks[RiverRoom]):
 class RiverSession(BaseSession[RiverContacts, RiverRooms]):
     def __init__(self, user):
         super().__init__(user)
-        self.reactions = {}  # the user's own, by room and message
         self.echoes = {}  # see expected_echoes
         self.room_locks = defaultdict(asyncio.Lock)
 
