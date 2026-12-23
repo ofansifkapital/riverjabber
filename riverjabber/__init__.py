@@ -128,9 +128,9 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         """Since when, at least, the owner has not changed the room's settings."""
         now = datetime.now(UTC)
         config = await self._session.riverctl("debug", "config", "--", self.key)
-        version = config["configuration_version"]
-        if self.recall("settings", [None])[0] != version:
-            self.remember("settings", [version, now.timestamp()])
+        # Two devices of the owner can make different ones with the same version.
+        if self.recall("settings", [None])[0] != config:
+            self.remember("settings", [config, now.timestamp()])
         return self.settings_known_since
 
     @property

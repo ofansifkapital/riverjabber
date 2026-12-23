@@ -1,4 +1,5 @@
 import time
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -211,12 +212,14 @@ def test_of_two_messages_at_the_same_moment_neither_is_hidden(room, river):
     assert room.texts() == ["one", "two", "three"]
 
 
-def test_long_messages_stay_when_the_owner_lowers_the_limit(room, river):
+@pytest.mark.parametrize("same_version", [False, True])
+def test_long_messages_stay_when_the_owner_lowers_the_limit(room, river, same_version):
+    """If the owner uses two devices, two different settings can have one version."""
     river.write(river.owner, "older")
     river.write(river.owner, "long " * 50)
     room.message("long " * 50)
     time.sleep(3)
-    river.do("resize", max_message_size=200)
+    river.do("resize", max_message_size=200, same_version=same_version)
     river.write(river.owner, "newer")
     room.message("newer")
     time.sleep(4)
@@ -270,23 +273,24 @@ def test_a_missed_deletion_of_a_long_message_is_found_and_told_once(room, river)
     assert room.update().deletions_seen == [number]
 
 
-@pytest.mark.parametrize("future", [False, True])
-def test_an_older_copy_of_the_room_hides_nothing(room, river, future):
+@pytest.mark.parametrize("ahead", [0, 6, 10**9])
+def test_an_older_copy_of_the_room_hides_nothing(room, river, ahead):
     """riverctl or Freenet can answer with one, and nothing can bring a message back."""
     river.write(river.owner, "one")
-    if future:  # anyone can claim any time
-        river.write(river.owner, "future", timestamp="2999-01-01T00:00:00+00:00")
+    time.sleep(0.01)
+    claimed = datetime.now(UTC) + timedelta(seconds=ahead)  # a clock can be wrong
+    river.write(river.carol, "from carol", timestamp=claimed.isoformat())
     time.sleep(0.01)
     then = len(river.changes())
     for text in ("two", "three"):
         river.write(river.owner, text)
         time.sleep(0.01)
     room.message("three")
-    time.sleep(3)
+    time.sleep(7)
     river.make_trouble(list=then)
     assert wait_for(lambda: "list" not in river.trouble_path.read_text(), 14)
     time.sleep(3)
-    assert room.texts() == ["one", *["future"] * future, "two", "three"]
+    assert room.texts() == ["one", "from carol", "two", "three"]
 
 
 def test_your_message_is_not_hidden_if_nobody_knows_whether_river_has_it(own_gateway):
@@ -304,6 +308,18 @@ def test_your_message_is_not_hidden_if_nobody_knows_whether_river_has_it(own_gat
     room.enter()
     time.sleep(4)
     assert room.texts() == ["first", "lost", "newer"]
+
+
+def test_a_deletion_is_found_once_river_turned_out_to_have_your_message(room, river):
+    room.say("first")
+    time.sleep(16)  # longer than a send may take
+    river.make_trouble(list="refuse")
+    room.say("oops")
+    number = river.message_ids()[-1]
+    time.sleep(4)  # the gateway looks after 2 seconds
+    river.do("prune", message_id=number)
+    river.write(river.owner, "newer")
+    assert wait_for(lambda: room.texts() == ["first", "newer"], 6)
 
 
 def test_your_message_with_the_time_of_a_slow_send_is_not_hidden(room, river):

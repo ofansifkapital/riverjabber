@@ -124,10 +124,10 @@ class State:
         del self.messages[message_id]  # a room keeps only its newest messages
         return []
 
-    def on_resize(self, max_message_size):
+    def on_resize(self, max_message_size, same_version=False):
         """The owner sets a new limit, and River drops the messages above it."""
         self.max_message_size = max_message_size
-        self.configuration_version += 1
+        self.configuration_version += not same_version
         self.messages = {i: m for i, m in self.messages.items()
                          if len(m["content"].encode()) <= max_message_size}
         return []

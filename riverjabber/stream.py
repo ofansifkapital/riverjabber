@@ -119,22 +119,21 @@ async def hide_deleted(room, messages):
     """
     listed = {m["message_id"] for m in messages}
     room.confirm(listed)
-    now = datetime.now(UTC)
-    times = [time_of(m) for m in messages]
-    newest = max((t for t in times if t < now), default=now)  # some claim a future time
     first = {}
-    for message, when in zip(messages, times):
-        if key := message["author_verifying_key"]:  # None for those who left
-            first.setdefault(room.occupant_id(message["author"], key), (when, message))
-    gone = room.archive.gone(listed, {who: when for who, (when, _) in first.items()}, newest)
+    for message in messages:
+        first.setdefault(message["author_verifying_key"], message)
+    first.pop(None, None)  # those who left
+    first = {room.occupant_id(m["author"], key): m for key, m in first.items()}
+    unconfirmed, known_since = room.unconfirmed, room.settings_known_since
+    gone = [g for g in room.archive.gone(listed, {w: time_of(m) for w, m in first.items()})
+            if g[0] not in unconfirmed and g[2] > known_since]
     # Ask for the settings only if they can matter: this runs every few seconds.
-    if any(when > room.settings_known_since for _, _, when in gone):
-        since = await room.settings_since()
-        for message_id, who, when in gone:
-            if when > since and message_id not in room.unconfirmed:
-                author = first[who][1]
-                room.hide(message_id, room.person(
-                    author["author"], author["nickname"], author["author_verifying_key"]))
+    since = await room.settings_since() if gone else None
+    for message_id, who, when in gone:
+        if when > since:
+            author = first[who]
+            room.hide(message_id, room.person(
+                author["author"], author["nickname"], author["author_verifying_key"]))
 
 
 def deliver_listed(session, room_id, message):

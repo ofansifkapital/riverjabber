@@ -7,7 +7,7 @@ from slidge.room.archive import MessageArchive
 from slidge.util.util import remove_emoji_variation_selector_16 as bare
 from slixmpp import Message
 from slixmpp.exceptions import XMPPError
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 
 from .settings import SEND_TIMEOUT
 
@@ -81,18 +81,21 @@ class Archive(MessageArchive):
         return message["reply"].strip_fallback_content() if "reply" in message \
             else message["body"]
 
-    def gone(self, listed, oldest, newest):
+    def gone(self, listed, oldest):
         """Messages that are not listed, but newer than the oldest one of their author.
 
-        They must also be older than `newest`, or the list may be older than they are.
+        Something listed must also have reached us after them, or the list may be older
+        than they are. Its time would not tell: anyone can claim any.
         `oldest` is {occupant id: time}. Returns [(message id, occupant id, time)].
         """
         if not oldest:
             return []
         message = ArchivedMessage
-        recent = (message.room_id == self.room.id, message.timestamp > min(oldest.values()),
-                  message.timestamp < newest)
+        here = message.room_id == self.room.id
         with self.new_session() as orm:
+            newest = orm.scalar(select(func.max(message.id)).where(
+                here, message.legacy_id.in_(listed))) or 0
+            recent = (here, message.timestamp > min(oldest.values()), message.id < newest)
             found = []
             for m in orm.scalars(select(message).where(*recent, message.legacy_id.is_not(None))):
                 if m.legacy_id in listed or m.occupant_id not in oldest:
