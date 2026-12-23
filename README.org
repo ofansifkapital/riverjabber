@@ -123,10 +123,11 @@ things are different from other clients:
 
 - It has no reactions, and does not show those of others.
 - It cannot delete messages.  If someone else does, a line that says so takes the
-  place of the text.
+  place of the text.  If the message was edited, more such lines come at the end.
 - To quote a message, type =>= and press Tab.  In River this is ordinary text, not
   a reply.  Replies from others show with the quote.
-- When you enter a room, you see its messages of the last day.
+- When you enter a room, you see its messages of the last day.  After a lost
+  connection, they show a second time if the room's window is still open.
 - To write to someone in the room, type =/msg= and their name there.  If you get the
   error "Expected JID for contact", nothing was sent: use their address instead,
   from another window.

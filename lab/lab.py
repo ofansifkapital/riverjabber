@@ -551,9 +551,11 @@ class Lab:
             "lab-stored", room, hello, erin) == "1")
         step("Profanity: erin reads and writes in the room")
 
-        self.profanity("/correct Corrected ✓")
+        self.profanity("/correct Correct ✓")
+        reaches_river("Correct ✓")
+        self.profanity("/correct Corrected ✓")  # this names the correction before it
         message_id = reaches_river("Corrected ✓")["message_id"]
-        if in_river(hello):
+        if in_river(hello) or in_river("Correct ✓"):
             raise Failed("erin's correction became a new message")
         question_id = in_river(question)[0]["message_id"]
         self.bob("message", "edit", room_key, question_id, "Who is it? ✓")
@@ -583,9 +585,11 @@ class Lab:
         self.profanity("/close")
         time.sleep(2)  # Profanity mixes up leaving and coming back at once
         self.profanity(f"/join {room} nick me")
+        self.wait_for("the history did not reach Profanity",
+                      lambda: self.profanity_shows("Yes, please"))  # the newest
         for message in (f"{bob}: Who is it? ✓", f"{erin}: Corrected ✓", answer):
             shows(message)
-        for text in (question, hello, "Oops, erin", "retracted the message", "🎉"):
+        for text in (question, hello, "Correct ✓", "Oops, erin", "retracted the message", "🎉"):
             if self.profanity_shows(text):
                 raise Failed(f"after coming back, Profanity shows {text!r}")
         step("Profanity: coming back shows each message once, as it is now")

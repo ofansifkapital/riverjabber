@@ -16,6 +16,12 @@ from .settings import SEND_TIMEOUT
 RETRACT = "urn:xmpp:message-retract:1"
 
 
+def changed_id(payload):
+    """Which message an archived edit or deletion names. None for other messages."""
+    change = re.search("<replace [^>]*>", payload or "")
+    return change and ElementTree.fromstring(change[0]).get("id")
+
+
 class Archive(MessageArchive):
     """River can deliver a message long after it was written.
 
@@ -77,14 +83,21 @@ class Archive(MessageArchive):
                 if m.legacy_id is not None:
                     messages[m.legacy_id] = m
                     names[m.legacy_id] = names[m.origin_id or m.legacy_id] = m.legacy_id
-                elif change := re.search("<replace [^>]*>", m.payload or ""):
-                    changed = names.get(ElementTree.fromstring(change[0]).get("id"))
+                elif changed := names.get(changed_id(m.payload)):
                     if RETRACT in m.payload:
                         messages.pop(changed, None)
                     elif changed in messages:
                         messages[changed].body = m.body
-                        messages[changed].payload = m.payload.replace(change[0], "")
+                        messages[changed].payload = re.sub("<replace [^>]*>", "", m.payload)
             yield from list(messages.values())[-last_page_n if last_page_n else None:]
+
+    def corrected_id(self, message_id):
+        """The id of the message itself, if Profanity names its last correction instead."""
+        message = ArchivedMessage
+        with self.new_session() as orm:
+            return changed_id(orm.scalar(select(message.payload).where(
+                message.room_id == self.room.id, message.origin_id == message_id,
+                message.legacy_id.is_(None)).limit(1))) or message_id
 
     def versions(self, message_id):
         """A River message and then its edits, as XMPP. Empty if we do not have it."""

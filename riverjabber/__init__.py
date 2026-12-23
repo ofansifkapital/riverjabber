@@ -294,7 +294,7 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         echoes = []
         try:
             async with self.sending():
-                message_id = self.river_id(message_id)
+                message_id = self.river_id(self.archive.corrected_id(message_id))
                 echoes = self.expected_echoes(message_id)
                 echoes.append(text)
                 await self.message("edit", message_id, text)
@@ -310,6 +310,14 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
                     message_id, self.archive.newest_text(message_id),
                     reply_to=self.quote("reply" in old[-1] and old[-1]["reply"]["id"]))
             raise
+
+    async def echo(self, message, message_id=None, replace=None):
+        """Store and repeat what the user wrote. A correction names the message itself."""
+        if replace:
+            original = self.archive.corrected_id(message["replace"]["id"])
+            message["replace"]["id"] = original
+            replace = self.river_id(original)
+        return await super().echo(message, message_id, replace=replace)
 
     async def on_react(self, message_id, emojis, thread=None):
         user = self.participants.get_user()
