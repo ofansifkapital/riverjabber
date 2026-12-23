@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Check riverjabber on the real chain: join a room, send, and receive.
 
-    SLIDGE_ENVIRONMENT/bin/python lab/lab.py [--keep]
+    SLIDGE_ENVIRONMENT/bin/python lab/lab.py [--private] [--keep]
 
 Freenet must be running. Everything else is private to one run: a Prosody, a
 jabber.el, a gateway, four new River identities (alice and dave in XMPP, bob and
-carol in River) and a new River room. --keep leaves it all running until you press Enter.
+carol in River) and a new River room, encrypted with --private. --keep leaves it
+all running until you press Enter.
 """
 
 import argparse
@@ -72,7 +73,8 @@ def step(text):
 
 
 class Lab:
-    def __init__(self):
+    def __init__(self, private=False):
+        self.private = private
         # A short path: Emacs puts its socket here, and those have a length limit.
         self.home = Path(tempfile.mkdtemp(prefix="rjlab-"))
         self.processes = {}
@@ -190,9 +192,12 @@ class Lab:
 
         self.wait_for(f"the gateway did not accept {name}", registered)
 
+    def create_room(self):
+        return self.bob("room", "create", "--name", "riverjabber lab", "--nickname", "bob",
+                        *["--private"] * self.private)["owner_key"]
+
     def check(self):
-        room_key = self.bob("room", "create", "--name", "riverjabber lab",
-                            "--nickname", "bob")["owner_key"]
+        room_key = self.create_room()
         room = f"{room_key.lower()}@{GATEWAY}"
         self.accept_and_join(room_key, room)
         step("join: alice accepted an invitation and entered the room")
@@ -276,6 +281,37 @@ class Lab:
                       lambda: self.emacs("lab-shown", room, late) == "1")
         self.check_time(room, late, in_river)
         step("late: older messages still arrive, with River's time")
+
+        self.check_bans(room_key, room)
+
+    def check_bans(self, room_key, room):
+        def ban(who):
+            me = self.bob("identity", "whoami", who=who)[0]
+            self.bob("member", "ban", room_key, me["member_id"])
+
+        from_carol = "Hello from carol ✓"
+        self.bob("message", "send", room_key, from_carol, who="carol")
+        self.wait_for("carol's message did not arrive",
+                      lambda: self.emacs("lab-shown", room, from_carol) == "1")
+        ban("carol")
+        self.receive(room_key, room, "Carol is gone")
+        if self.emacs("lab-shown", room, from_carol) != "1":
+            raise Failed("carol's message went away with her")
+
+        ban(".local/share/riverjabber/alice@localhost")
+        self.wait_for("the room does not say that alice was banned",
+                      lambda: self.emacs("lab-stored-like", room, "You were banned") == "1")
+        unwanted = "Alice is gone"
+        self.bob("message", "send", room_key, unwanted)
+        self.stop("gateway")
+        self.start_gateway()
+        self.join(room)
+        time.sleep(5)  # the gateway would look for missed messages after 3 seconds
+        if self.emacs("lab-stored-like", room, "You were banned") != "1":
+            raise Failed("the room says more than once that alice was banned")
+        if self.emacs("lab-stored-like", room, unwanted) != "0":
+            raise Failed("the gateway still listens to a room that banned alice")
+        step("bans: others keep their messages; yours is announced once, then silence")
 
     def check_people(self, room_key, room, alice, bob):
         code = self.bob("invite", "create", room_key)["invitation_code"]
@@ -401,7 +437,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--keep", action="store_true",
                         help="leave the lab running until you press Enter")
-    keep = parser.parse_args().keep
+    parser.add_argument("--private", action="store_true", help="use a private room")
+    options = parser.parse_args()
 
     if not is_open(7509):
         sys.exit(START_FREENET)
@@ -411,7 +448,7 @@ def main():
     # Closing the terminal sends SIGHUP.
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, lambda *_: sys.exit(1))
-    lab = Lab()
+    lab = Lab(options.private)
     passed = False
     try:
         try:
@@ -420,7 +457,7 @@ def main():
             passed = True
         except (Failed, subprocess.TimeoutExpired) as error:
             print(f"FAIL  {error}")
-        if keep:
+        if options.keep:
             input(f"emacsclient -s {lab.home}/emacs.sock -c\nPress Enter to stop. ")
     finally:
         # A second signal must not cut the clean-up short.

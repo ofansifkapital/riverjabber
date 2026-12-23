@@ -101,7 +101,8 @@ class RiverRoom(LegacyRoom[RiverParticipant]):
         if not self.banned:
             self.extra_attributes["banned"] = True
             self.get_system_participant().send_text(
-                "You were banned from this room. You will not get new messages.")
+                "You were banned from this room. You will not get new messages.",
+                f"banned-{self.extra_attributes['me']['member_id']}")  # or it shows twice
         self.stop_listening()
 
     def stop_listening(self):
