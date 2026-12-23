@@ -5,12 +5,12 @@ import logging
 from contextlib import asynccontextmanager
 
 from slidge import BaseGateway, BaseSession, global_config
-from slidge.contact import LegacyRoster
-from slidge.room import LegacyBookmarks, LegacyParticipant, LegacyRoom
+from slidge.room import LegacyBookmarks, LegacyRoom, RoomType
 from slixmpp.exceptions import XMPPError
 
 from .archive import Archive
 from .commands import InviteAccept, RoomList
+from .people import RiverContacts, RiverParticipant, contact_id
 from .riverctl import RiverError, riverctl
 from .settings import INITIAL_MESSAGES, RECONNECT_DELAY, SEND_TIMEOUT
 from .stream import follow
@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 global_config.MAM_MAX_DAYS = 0  # keep the archive forever
 
 
-class RiverRoom(LegacyRoom[LegacyParticipant]):
+class RiverRoom(LegacyRoom[RiverParticipant]):
     """A River room. Its id is the owner's key in lowercase, as in its address."""
 
     def __init__(self, session, stored):
@@ -47,18 +47,51 @@ class RiverRoom(LegacyRoom[LegacyParticipant]):
             return store.id_map.get_legacy(
                 orm, self._stored.id, message_id, group=True, origin=True) or message_id
 
-    def person(self, member_id, nickname):
+    def person(self, member_id, nickname, key):
         """The participant for a River member, under their current nickname."""
-        if member_id == self.extra_attributes["me"]:
-            return self.participants.get_user()
+        me = self.extra_attributes["me"]
+        if key == me["verifying_key"] or (key is None and member_id == me["member_id"]):
+            return self.me(nickname)
         name = f"{nickname}.{member_id}" if nickname else member_id
-        person = self.participants.get_by_nick(name) or next(
-            (p for p in self.participants if p.nickname.rpartition(".")[2] == member_id), None)
-        if person is None:
-            return self.participants.create(name)
-        if nickname and person.nickname != name:
-            person.nickname = name
-        return person
+        contacts = self._session.contacts
+        if key is None:  # they have left, so do not list them
+            contact = contacts.find(member_id)
+            return (contact and self.participants.get_by_contact(contact)) \
+                or self.participants.create(contact.name if contact else name, contact, temp=True)
+        contact = contacts.add(member_id, key, name)
+        return self.participants.get_by_contact(contact) or self.participants.create(
+            name, contact, affiliation=self.affiliation_of(key))
+
+    def me(self, nickname):
+        """The user's own participant, under their current nickname in River."""
+        name = f"{nickname}.{self.extra_attributes['me']['member_id']}"
+        user = self.participants.get_user()
+        if nickname and user.nickname != name:
+            self.user_nick = name
+            user.nickname = name
+        return user
+
+    def affiliation_of(self, key):
+        return "owner" if key == self.key else "member"
+
+    def remove_person(self, member_id, key):
+        contact = self._session.contacts.get(contact_id(member_id, key))
+        if person := contact and self.participants.get_by_contact(contact):
+            person.leave()
+
+    async def members(self):
+        """The people River lists now."""
+        members = await self._session.riverctl("member", "list", "--", self.key)
+        return [m for m in members if m["verifying_key"]]
+
+    def update_people(self, members):
+        """Make the list of people the same as River's."""
+        for m in members:
+            self.person(m["member_id"], m["nickname"], m["verifying_key"])
+        present = {contact_id(m["member_id"], m["verifying_key"]) for m in members}
+        for person in self.participants:
+            if not person.is_user and person.contact.legacy_id not in present:
+                person.leave()
 
     @asynccontextmanager
     async def sending(self):
@@ -138,7 +171,7 @@ class RiverRooms(LegacyBookmarks[RiverRoom]):
 
     async def find(self, room_id):
         """What riverctl knows about a room, or None if the user is not in it."""
-        rooms = await self._session.riverctl("room", "list")
+        rooms = await self._session.river_rooms()
         return next((r for r in rooms if r["owner_key"].lower() == room_id), None)
 
     async def create(self, room_id):
@@ -147,18 +180,22 @@ class RiverRooms(LegacyBookmarks[RiverRoom]):
         raise XMPPError("item-not-found", "You are not in this River room.")
 
     def add(self, details):
-        """Set up a room from `room list`, and start listening to it."""
-        key = details["owner_key"]
-        room = self.get(key.lower()) or self._create(key.lower())
+        """Set up a room from `river_rooms`, and start listening to it."""
+        key, me = details["owner_key"], details["me"]
+        # Only in this type of room does Slidge show the addresses of contacts.
+        room = self.get(key.lower()) or self._create(
+            key.lower(), type=RoomType.CHANNEL_NON_ANONYMOUS)
         room.name = f"{details['name']}.{key[:8]} (FNRiver)"
-        room.extra_attributes.update({"key": key, "me": details["self_member_id"]})
+        room.extra_attributes.update({"key": key, "me": me})
+        user = room.me(me["nickname"] or self._session.user_jid.node)
+        user.affiliation = room.affiliation_of(me["verifying_key"])
         if not self._session.get_task(room.stream_name):
             self._session.create_task(
                 follow(self._session, room.legacy_id, key), room.stream_name)
         return room
 
 
-class RiverSession(BaseSession[LegacyRoster, RiverRooms]):
+class RiverSession(BaseSession[RiverContacts, RiverRooms]):
     def __init__(self, user):
         super().__init__(user)
         self.reactions = {}  # the user's own, by room and message
@@ -167,6 +204,12 @@ class RiverSession(BaseSession[LegacyRoster, RiverRooms]):
     async def riverctl(self, *arguments):
         return await riverctl(self.user_jid.bare, *arguments)
 
+    async def river_rooms(self):
+        """The user's rooms from `room list`, each with who the user is in it."""
+        me = {i["room"]: i for i in await self.riverctl("identity", "whoami")}
+        return [{**room, "me": me[room["owner_key"]]}
+                for room in await self.riverctl("room", "list") if room["owner_key"] in me]
+
     def room_lock(self, room_id):
         """Keeps River's echo of a message waiting until we know the message's id."""
         return self.lock(("river", room_id))
@@ -174,7 +217,7 @@ class RiverSession(BaseSession[LegacyRoster, RiverRooms]):
     async def login(self):
         while True:
             try:
-                self.rooms_at_login = await self.riverctl("room", "list")
+                self.rooms_at_login = await self.river_rooms()
                 return "Connected to River"
             except RiverError as error:
                 log.warning("Waiting for River: %s", error)
@@ -196,9 +239,9 @@ class RiverGateway(BaseGateway[RiverSession]):
     async def validate(self, user_jid, registration_form):
         return {}
 
-    # Every address is a room, so a room can never turn into a contact.
+    # River keys have no dots, so a room can never turn into a contact.
     def localpart_to_legacy_id(self, localpart):
-        return "room", localpart
+        return "contact" if "." in localpart else "room", localpart
 
     def legacy_id_to_localpart(self, type_, legacy_id):
         return legacy_id

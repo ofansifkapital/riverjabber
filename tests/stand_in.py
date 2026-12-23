@@ -279,6 +279,7 @@ class ClientRoom:
         self.address = f"{river_room.key.lower()}@{ADDRESS}"
         self.messages = []
         self.people = {}
+        self.notices = set()  # the status codes of the user's own presence
         self.nick = client.address.partition("@")[0]
         self.read_up_to = 0
         self.inside = False
@@ -366,6 +367,7 @@ class ClientRoom:
             s.get("code") for s in element.findall("user:x/user:status", NS)}
         if "110" in statuses:
             self.inside = element.get("type") is None
+            self.notices |= statuses
             self.nick = nick
 
     def see_message(self, element, archive_id, delay, prefix):

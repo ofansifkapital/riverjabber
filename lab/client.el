@@ -45,6 +45,13 @@
 (defun lab-leave (room) (jabber-muc-leave (lab-jc) room) nil)
 (defun lab-joined (room) (jabber-muc-joined-p room (lab-jc)))
 
+;; What jabber.el itself uses as our name, and to list the people in a room.
+(defun lab-nick (room) (jabber-muc-nickname room (lab-jc)))
+(defun lab-person (room nick)
+  "The affiliation and address of NICK in ROOM, or nil."
+  (when-let* ((person (jabber-muc-participant-plist room nick)))
+    (format "%s %s" (plist-get person 'affiliation) (plist-get person 'jid))))
+
 (defun lab-say (gateway text)
   (jabber-send-message (lab-jc) gateway nil text "chat"))
 
@@ -60,6 +67,14 @@
       (jabber-correct-last-message)))
   nil)
 
+(defun lab-notices (room text)
+  "Count the notices with TEXT in ROOM, also those that jabber.el hides."
+  (with-current-buffer (lab-buffer room)
+    (length (ewoc-collect jabber-chat-ewoc
+                          (lambda (data)
+                            (and (eq (car data) :muc-notice)
+                                 (string-search text (cadr data))))))))
+
 (defun lab-shown (room text)
   "Count how often TEXT is on screen in ROOM."
   (with-current-buffer (lab-buffer room)
@@ -72,6 +87,13 @@
          "SELECT count(*) FROM message
           WHERE account = ? AND peer = ? AND body = ? AND resource LIKE ?"
          (list lab-account room text nick))))
+
+(defun lab-stored-like (room text)
+  "Count messages that contain TEXT in the chat history of ROOM."
+  (caar (sqlite-select
+         (jabber-db-ensure-open)
+         "SELECT count(*) FROM message WHERE account = ? AND peer = ? AND body LIKE ?"
+         (list lab-account room (concat "%" text "%")))))
 
 (defun lab-time (room text)
   "The time of TEXT in the chat history of ROOM, in seconds since 1970."

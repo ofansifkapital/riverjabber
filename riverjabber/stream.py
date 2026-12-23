@@ -15,6 +15,8 @@ from .settings import CATCH_UP_DELAYS, INITIAL_MESSAGES, RECONNECT_DELAY
 
 log = logging.getLogger(__name__)
 
+EVENTS = "messages,reactions,members,nicknames"
+
 
 async def follow(session, room_id, key):
     """Pass on a room's events for as long as the gateway runs."""
@@ -30,7 +32,7 @@ async def follow(session, room_id, key):
 async def read_stream(session, room_id, key):
     # riverctl's errors go straight to our own log.
     process = await asyncio.create_subprocess_exec(
-        *command(session.user_jid.bare, "message", "stream", "--subscribe",
+        *command(session.user_jid.bare, "message", "stream", "--subscribe", "--events", EVENTS,
                  "--initial-messages", str(INITIAL_MESSAGES), "--", key),
         stdout=PIPE, limit=2**24)  # room for very long messages
     catching_up = asyncio.create_task(catch_up(session, room_id))
@@ -46,19 +48,25 @@ async def read_stream(session, room_id, key):
 
 
 async def catch_up(session, room_id):
-    """Look for messages sent while riverctl was subscribing to the room.
+    """Look for what happened while riverctl was subscribing to the room.
 
-    Its stream shows them only with the next change in the room, or after 5 minutes.
+    Its stream shows that only with the next change in the room, or after 5 minutes.
+    It never lists the people who are already there.
     """
-    for delay in CATCH_UP_DELAYS:
+    for delay in (0, *CATCH_UP_DELAYS):
         await asyncio.sleep(delay)
         room = session.rooms.get(room_id)
         try:
+            if delay:
+                async with room.sending():
+                    for message in await room.newest_messages():
+                        deliver(session, room_id, json.dumps({"type": "message", **message}))
             async with room.sending():
-                for message in await room.newest_messages():
-                    deliver(session, room_id, json.dumps({"type": "message", **message}))
+                members = await room.members()
+                # Get the room again: the user may have entered it meanwhile.
+                session.rooms.get(room_id).update_people(members)
         except Exception:
-            log.exception("Cannot look for missed messages in room %s", room.key)
+            log.exception("Cannot look for missed changes in room %s", room.key)
 
 
 def deliver(session, room_id, line):
@@ -72,16 +80,21 @@ def deliver(session, room_id, line):
 
 def show(room, event):
     kind, message_id = event["type"], event.get("message_id")
-    if kind not in ("message", "edit", "reaction"):
+    if kind in ("member_added", "nickname_changed"):
+        room.person(event["member"], event["nickname"], event["member_verifying_key"])
         return
+    if kind == "member_removed":
+        room.remove_person(event["member"], event["member_verifying_key"])
+        return
+    author = event["author"], event["nickname"], event["author_verifying_key"]
     if kind == "reaction":
-        room.person(event["author"], event["nickname"]).react(message_id, event["reactions"])
+        room.person(*author).react(message_id, event["reactions"])
         return
 
     known = room.has_message(message_id)
     if known and (not event["edited"] or is_shown(room, event)):
         return  # the echo of our own message, or a replay
-    person = room.person(event["author"], event["nickname"])
+    person = room.person(*author)
     text = event["content"]
     if event["reply_to"]:
         quote = indent(event["reply_to"]["preview"], "> ", lambda line: True)

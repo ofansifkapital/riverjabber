@@ -317,6 +317,14 @@ def main():
                  for key, me in mine.items()]
         return print(json.dumps(rooms))
 
+    if command == "identity whoami":
+        def nickname(key, me):
+            return Room(river, key).state().known[me["key"]]["nickname"]
+        return print(json.dumps([
+            {"room": key, "member_id": me["id"], "verifying_key": me["key"],
+             "nickname": nickname(key, me), "is_owner": me["key"] == key,
+             "signing_key_source": "stored"} for key, me in mine.items()]))
+
     if command == "room create":
         me = new_person(options.get("--nickname", "owner"))
         Room(river, me["key"]).do("create", name=options["--name"], owner=me,
@@ -347,7 +355,7 @@ def main():
     me = mine.get(key)
     if not me:
         fail(f"Room not found: {key}")
-    trouble = room.take_trouble(command.split()[1])
+    trouble = command.startswith("message") and room.take_trouble(command.split()[1])
     if trouble == "refuse":
         fail("The room refused it")
 

@@ -4,8 +4,8 @@
     SLIDGE_ENVIRONMENT/bin/python lab/lab.py [--keep]
 
 Freenet must be running. Everything else is private to one run: a Prosody, a
-jabber.el, a gateway, three new River identities (alice and dave in XMPP, bob in
-River) and a new River room. --keep leaves it all running until you press Enter.
+jabber.el, a gateway, four new River identities (alice and dave in XMPP, bob and
+carol in River) and a new River room. --keep leaves it all running until you press Enter.
 """
 
 import argparse
@@ -136,9 +136,9 @@ class Lab:
             raise Failed(f"{Path(command[0]).name}: {done.stderr.strip()}")
         return done.stdout
 
-    def bob(self, *arguments, before=()):
+    def bob(self, *arguments, before=(), who="bob"):
         out = self.run(*before, RIVERCTL, "-f", "json",
-                       "--config-dir", f"{self.home}/bob", *arguments)
+                       "--config-dir", f"{self.home}/{who}", *arguments)
         return json.loads(out)
 
     def emacs(self, function, *arguments):
@@ -210,11 +210,12 @@ class Lab:
 
         time.sleep(5)  # an unwanted second copy would come a little later
         bob = f"bob.{in_river(from_bob)[0]['author']}"
+        alice = f"alice.{in_river(from_alice)[0]['author']}"
         counts = {
             "bob's message on screen": self.emacs("lab-shown", room, from_bob),
             f"in the history from {bob}": self.emacs("lab-stored", room, from_bob, bob),
             "alice's message on screen": self.emacs("lab-shown", room, from_alice),
-            "in the history from alice": self.emacs("lab-stored", room, from_alice, "alice%"),
+            "in the history from alice": self.emacs("lab-stored", room, from_alice, alice),
             "in River": str(len(in_river(from_alice))),
         }
         wrong = [f"{what}: {n} times" for what, n in counts.items() if n != "1"]
@@ -237,6 +238,12 @@ class Lab:
         self.wait_for("dave's message did not reach alice", lambda: self.emacs(
             "lab-stored", room, from_dave, f"dave.{author}") == "1")
         step("two accounts: dave is another person in the same room")
+
+        # jabber.el has one list of people per room, for all of its accounts.
+        self.emacs("lab-use", "dave")
+        self.emacs("lab-leave", room)
+        self.emacs("lab-use", "alice")
+        self.check_people(room_key, room, alice, bob)
 
         self.check_edits(room, from_alice, in_river)
 
@@ -269,6 +276,67 @@ class Lab:
                       lambda: self.emacs("lab-shown", room, late) == "1")
         self.check_time(room, late, in_river)
         step("late: older messages still arrive, with River's time")
+
+    def check_people(self, room_key, room, alice, bob):
+        code = self.bob("invite", "create", room_key)["invitation_code"]
+        self.bob("invite", "accept", "--nickname", "carol", "--", code, who="carol")
+        carol = f"carol.{self.bob('room', 'list', who='carol')[0]['self_member_id']}"
+
+        def person(name):
+            return self.emacs("lab-person", room, name).strip('"')
+
+        keys = {m["member_id"]: m["verifying_key"]
+                for m in self.bob("member", "list", room_key)}
+
+        def described(name, affiliation):
+            member_id = name.rpartition(".")[2]
+            return f"{affiliation} {member_id}.{keys[member_id]}@{GATEWAY}".lower()
+
+        if self.emacs("lab-nick", room) != f'"{alice}"':
+            raise Failed("jabber.el does not know that the room calls us " + alice)
+        self.wait_for("the room does not show bob as its owner",
+                      lambda: person(bob).startswith(described(bob, "owner")))
+        try:
+            self.wait_for("the room does not show carol as a member",
+                          lambda: person(carol).startswith(described(carol, "member")))
+        except Failed as error:
+            raise Failed(f"{error}. It shows: {person(carol)}")
+        self.wait_for("jabber.el does not say that carol came in", lambda: self.emacs(
+            "lab-notices", room, f"{carol} <") != "0")
+        self.bob("member", "set-nickname", room_key, "robert")
+        robert = bob.replace("bob.", "robert.")
+        self.wait_for("bob's new nickname does not show",
+                      lambda: person(robert) != "nil" and person(bob) == "nil")
+        self.bob("member", "set-nickname", room_key, "bob")
+        self.wait_for("bob's old nickname did not come back", lambda: person(bob) != "nil")
+        step("people: real roles, addresses and new nicknames")
+
+        # The first time, jabber.el redraws the room with the history it missed,
+        # without its own notices.
+        for _ in range(2):
+            self.emacs("lab-leave", room)
+            self.join(room)
+            time.sleep(1)
+        # The false warning would come with this notice.
+        self.wait_for("jabber.el does not say that the room changed our nickname",
+                      lambda: self.emacs("lab-notices", room, "Your nick was changed") != "0")
+        if self.emacs("lab-notices", room, "exposes your real JID") != "0":
+            raise Failed("jabber.el says that the room exposes our address")
+        if self.emacs("lab-stored-like", room, f"{carol}: joined the room") != "1":
+            raise Failed("River's message that carol joined is not in the history once")
+        if self.emacs("lab-stored-like", room, "enters the room") != "0":
+            raise Failed("jabber.el stored its own notice")
+        step("notices: no false warning, and only River's own are stored")
+
+        mine = ".local/share/riverjabber/alice@localhost"
+        new_name = alice.replace("alice.", "alicia.")
+        self.bob("member", "set-nickname", room_key, "alicia", who=mine)
+        self.wait_for("jabber.el did not follow our own new nickname",
+                      lambda: self.emacs("lab-nick", room) == f'"{new_name}"')
+        self.bob("member", "set-nickname", room_key, "alice", who=mine)
+        self.wait_for("jabber.el did not follow our old nickname",
+                      lambda: self.emacs("lab-nick", room) == f'"{alice}"')
+        step("your own new nickname: jabber.el stays in the room under it")
 
     def send_late(self, room_key, text, when):
         self.bob("message", "send", room_key, text, before=("faketime", "-f", when))
