@@ -1,13 +1,13 @@
 # Handoff
 
-Written on commit: 64d25ff
+Written on commit: 5de32dd
 Date: 2026-12-23
-Branch: `claude/commands`, ready for the user to merge
+Branch: `claude/direct-messages`, ready for the user to merge
 
 ## What we are doing
 
 The remaining work after the port to Slidge 0.6.0. Never skip tests or reviews for
-speed. If time is short, step 2 goes first.
+speed.
 
 ## Questions for the user
 
@@ -15,25 +15,16 @@ None.
 
 ## Next steps, in order
 
-1. DMs. No tests are written yet. The tag `archive/dm-bridging` has untested
-   wrappers. From the source:
-   - `dm list` gives short ids. If two match, use `--with` and each full key.
-     Pass `--limit 200`; the default is 50.
-   - Contacts hold keys in lowercase. Store the real key and the room on them.
-   - List and send under the room's lock. Save tokens on disk, after delivery.
-   - Contacts need `_STRIP_SHORT_DELAY = False`, or old DMs can lose their date.
-   - `REPLIES = False` should keep jabber.el's quote.
-   - Refuse edits in `on_message`; Slidge can turn them into new DMs.
-   - Skip `<sent: ciphertext only>`. DM times are whole seconds.
+1. Have a fresh agent review the last corrections, commit 5de32dd.
 2. Profanity (installed) in the lab.
 
-Keep README.org's missing features current.
+Keep README.org's status current.
 
 ## Small things seen
 
 - Two reactions within a second: jabber.el can drop the first (tested).
 - Reactions vanish while only their own key is missing (source).
-- Typing notices get an error reply (tested).
+- Typing notices in rooms get an error reply (tested).
 - Registering twice stops the gateway, a Slidge bug (tested).
 - Someone with one key in two rooms: their name flips at every look (tested).
 - "Member: joined the room" stays if the name was unreadable then (tested).
@@ -43,6 +34,13 @@ Keep README.org's missing features current.
 - A new version of River's room contract that lacks a message, but has newer ones,
   could hide it (source).
 - Slidge's `help` also lists `create-group`, which nobody has tried.
+- Direct messages: someone without a nickname in River is not listed, so theirs
+  stay hidden (source). A reply from a client that adds no quote has none (tested).
+  Prosody gives them only to the client with the highest priority (tested).
+- Once, in a private lab room, a deletion did not reach one of two accounts, with
+  no error in the log. Four more runs passed. Perhaps River's stream missed it; the
+  regular look finds it only after someone writes again (source).
+- DM invitations and forged ids were tested only with the fake.
 
 ## On this machine only
 
@@ -52,7 +50,7 @@ Keep README.org's missing features current.
 ~/.local/share/riverjabber-dev/slidge-0.6.0/bin/python lab/busy.py
 ```
 
-Run the test files as a queue, five at once (`xargs -P5`), with
-`test_deleting.py` split in four by `-k`: 3 minutes. Not with a lab. Both kinds of
-`lab.py` can run together. `busy.py` starts its own Freenet node. `lab.py` needs the
-real one, which does not survive a reboot: start it with the command it prints.
+Deal the single tests over 15 groups and run five at once (`xargs -P5`): 5 minutes.
+There are two cores, so not with a lab. Both kinds of `lab.py` can run together, 3
+minutes. `busy.py` starts its own Freenet node. `lab.py` needs the real one, which
+does not survive a reboot: start it with the command it prints.
