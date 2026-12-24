@@ -3,7 +3,7 @@ data_path = Lua.os.getenv("HOME") .. "/.local/share/prosody"
 pidfile = data_path .. "/prosody.pid"
 log = { info = "*console" }
 
-modules_enabled = { "roster", "saslauth", "disco", "ping", "admin_shell" }
+modules_enabled = { "roster", "saslauth", "disco", "ping", "pep", "bookmarks", "admin_shell" }
 modules_disabled = { "s2s" }
 
 interfaces = { "127.0.0.1" }

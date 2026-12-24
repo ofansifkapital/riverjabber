@@ -96,8 +96,7 @@ class Archive(MessageArchive):
         message = ArchivedMessage
         with self.new_session() as orm:
             return changed_id(orm.scalar(select(message.payload).where(
-                message.room_id == self.room.id, message.origin_id == message_id,
-                message.legacy_id.is_(None)).limit(1))) or message_id
+                message.room_id == self.room.id, message.origin_id == message_id))) or message_id
 
     def versions(self, message_id):
         """A River message and then its edits, as XMPP. Empty if we do not have it."""

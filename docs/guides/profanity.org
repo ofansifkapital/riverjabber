@@ -1,0 +1,92 @@
+#+title: River in a terminal, with Profanity
+
+This guide starts where the installation in the [[file:../../README.org][README]] ends: riverjabber runs, and
+you made an XMPP account.  The account here is =alice-profanity@localhost=.  Use your
+own name wherever you see it.
+
+Do not mix up the names: *Prosody* is the server, which you installed already.
+*Profanity* is the program in which you chat.
+
+* 1. Install and log in
+
+riverjabber was tested with Profanity 0.15, the version in Debian 13:
+
+#+begin_src shell
+sudo apt install profanity
+profanity
+#+end_src
+
+Everything in Profanity is typed at the bottom.  Commands start with =/=.  Log in, and
+type your password when it asks:
+
+#+begin_example
+/connect alice-profanity@localhost server 127.0.0.1 tls disable
+#+end_example
+
+The red line "TLS connection not established" is fine: this connection stays inside
+your computer.  So is the one about "message carbons".
+
+Next time, =/connect alice-profanity@localhost= is enough.
+
+* 2. Register
+
+This is needed once for each account.
+
+1. Type =/msg riverjabber.localhost register=.  A new window opens, for the chat with
+   the gateway.
+2. Answer =no= to each of the nine questions, until you see "Success, welcome!"
+3. Type =/sub allow=, so that the gateway sees when you are online.
+
+* 3. Accept an invitation and enter the room
+
+1. In the same window, type =invite-accept=, a space, and your invitation.
+2. After some seconds, the answer has a link.  You need the part between =xmpp:= and
+   =?join=, the address of the room.  Mark it with the mouse to copy it.
+
+   [[file:images/profanity-link.png]]
+
+3. Type =/join=, a space, and the address.  In most terminals, the middle mouse button
+   or Shift+Insert pastes it.
+4. Type =/bookmark add=.  From now on, Profanity enters the room by itself when you
+   log in.
+
+* 4. Write, correct, quote
+
+[[file:images/profanity-room.png]]
+
+| You type             | What it does                                                 |
+|----------------------+--------------------------------------------------------------|
+| any text             | Write a message                                              |
+| =/correct NEW TEXT=  | Correct your last message                                    |
+| =>= and then Tab     | Quote the newest message.  Press Tab again for an older one  |
+| =/win 2=             | Go to window 2.  The numbers are at the bottom right         |
+| =/close=             | Close this window.  You stay in the room in River            |
+
+* 5. Direct messages
+
+In the room, type =/msg=, a space, and the name of the person as the room shows it, for
+example =/msg bob.CSS2D4P2=.  Tab completes the name.
+
+If you get the error "Expected JID for contact", nothing was sent.  Then type
+=/info bob.CSS2D4P2= in the room.  It shows the person's address after =Jid:=.  Leave
+out =/slidge= at its end, go to the first window with =/win 1=, and use =/msg= with
+that address.
+
+* 6. What is different
+
+Profanity can do less than jabber.el and Gajim:
+
+- It has no reactions, and does not show those of others.
+- It cannot delete messages.  If someone else does, a line that says so takes the place
+  of the text.  If the message was edited, more such lines come at the end.
+- A quote is ordinary text in River, not a reply.  Replies from others show with the
+  quote.
+- A correction can show as a new line, also your own.  Others see one message.
+- After an error about a correction, River usually still has the old text, but your
+  window shows the new one.  Just correct it again.  If that fails too, write a new
+  message.
+- In a direct message, do not use =/correct=: the other person sees no change.
+- When you enter a room, you see its messages of the last day, each as it is now.  "Joined
+  the room" lines show the time when you entered, not when the person joined.
+- After a lost connection, Profanity can repeat newer messages or leave some out.  To
+  see the last day again, type =/disconnect=, then =/connect= as above.

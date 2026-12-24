@@ -1,6 +1,6 @@
 # Design
 
-Tests show what is built. Facts are tested or from source unless marked.
+Tests show what is built. Unmarked facts are tested or from source.
 
 ## Goals
 
@@ -18,7 +18,7 @@ River (Freenet node) <-> riverctl <-> riverjabber (Slidge) <-> Prosody <-> clien
 ```
 
 riverjabber runs one `riverctl message stream` per room, and one command per
-action. The streams start with the gateway, so the archive fills.
+action. They start with the gateway, so the archive fills.
 `~/.local/share/riverjabber/` holds a `riverctl` folder for each XMPP account, and
 Slidge's database in `slidge/`.
 
@@ -38,7 +38,7 @@ Slidge's database in `slidge/`.
   Another device gets its own identity.
 - **Separate identities are not anonymity**: they share one Freenet node.
 - **A separate process, not a Prosody module**, so each restarts alone.
-- **Slidge does the XMPP work**: less code.
+- **Slidge does the XMPP work.**
 - **Get a room's real key from `riverctl room list`.** River keys are
   case-sensitive, XMPP addresses lowercase.
 
@@ -61,14 +61,14 @@ Slidge's database in `slidge/`.
 - **A stream can miss changes or go silent**, when it starts (source) or when
   several people write at once (tested). So look again 2 seconds after the start
   or last activity, and every 10 seconds in silence.
-  Accepted: quick edits may swap.
+  Quick edits may swap.
 - **Show `<encrypted>` until the key arrives.**
 - **After each message, edit and deletion, check River**, and show an error if it
   failed. riverctl reports success even if River dropped it (tested). Never
   resend: it could appear twice.
 - **Undo an edit that failed** by sending the old text: jabber.el does not.
 - **Replay only what the client is missing.** A River room keeps 100 messages by
-  default, so a long outage can lose some. Accepted.
+  default, so a long outage can lose some.
 - **Slidge's archive has no time limit.**
 - **A client that cannot ask the archive gets messages as they are now**: Profanity
   shows each change as a new message (tested).
@@ -77,7 +77,7 @@ Slidge's database in `slidge/`.
 - **A message missing from River's list is deleted only if** the list has an older
   one by its author and a newer one by anyone (by time and arrival), and the room's settings are unchanged
   since. Age, bans and limits take the oldest first; the list can be out of date
-  (source). Accepted: some missed deletions stay unnoticed.
+  (source). Some missed deletions stay unnoticed.
 - **Leaving the July version is a clean break.** Rename its
   `~/.local/share/riverjabber/`, or the new version opens its database (source).
   Then use a new XMPP account with new River identities: jabber.el keeps the chats
@@ -120,8 +120,7 @@ Slidge's database in `slidge/`.
 
 - **Short exchanges use in-room DMs**, shown as one-to-one chats. **Longer talks
   use a private room for two.**
-- **Ask River for new DMs every 10 seconds per room**; riverctl cannot announce
-  them.
+- **Ask for new DMs every 10 seconds per room**; riverctl cannot announce them.
 - **The first check shows every DM to the user that River still has**, with its
   original time. Remember each `purge_token`, the DM's id, so none appears twice.
 - **A reply starts with the original as quoted text**, because riverctl cannot link
@@ -145,13 +144,15 @@ Slidge's database in `slidge/`.
 
 - **The tests are the feature list.** Each expected behaviour has one, in plain
   words, written first. Until it works it is marked `xfail`.
-- **Two layers.** Quick tests run the real gateway with a fake `riverctl` and XMPP
+- Quick tests run the real gateway with a fake `riverctl` and XMPP
   server. The lab runs the real chain: a private Prosody, gateway and
-  clients, with throwaway River identities. It never touches the user's accounts or
+  clients, with throwaway River identities, never the user's accounts or
   history. Never commit its data.
 - **The lab uses jabber.el, Gajim and Profanity**, because clients differ.
 - **The fake is not evidence.** River's behaviour is checked on the real chain.
 - **Large tests use a local-only Freenet node**, small ones the real network.
+- **Each client has a guide in `docs/guides/`**, with pictures from a real
+  installation and a private room, whose messages Freenet cannot read.
 
 ### Rooms
 
@@ -175,4 +176,4 @@ Slidge's database in `slidge/`.
 
 Joining public rooms by proof of work, and opening or closing your own to it
 (riverctl can, source); bans as the owner's deputy (riverctl can, tested); mentions;
-XMPP avatars. River has no avatars, attachments or typing notices yet.
+XMPP avatars. River lacks avatars, attachments and typing notices.
