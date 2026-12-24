@@ -1,8 +1,8 @@
 # Handoff
 
-Written on commit: 8394d87
+Written on commit: aabff7e
 Date: 2026-12-24
-Branch: `claude/backlog-tip`, ready for the user to merge
+Branch: `claude/mascot`, ready for the user to merge
 
 ## What we are doing
 
