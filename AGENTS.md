@@ -11,7 +11,8 @@ older network now called Hyphanet.
 2. HANDOFF.md names the commit it was written on. Run
    `git log --oneline <that commit>..HEAD`. Anything beyond the handoff commit
    itself means the handoff may be out of date.
-3. Run the tests, as [lab/README.org](lab/README.org) shows.
+3. Run the tests, as [lab/README.org](lab/README.org) shows. On a Raspberry Pi, read
+   its section there first.
 4. Tell the user where things stand and what you suggest doing next. Then wait.
 
 ## During a session

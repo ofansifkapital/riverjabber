@@ -34,6 +34,34 @@ meanwhile, and do not change any file: most tests wait only a few seconds, so on
 or slow computer good code can fail.  Then try =.venv/bin/python -m pytest -n 1=, and
 run each test that still fails alone, before you blame the code.
 
+* On a Raspberry Pi, or another small computer
+
+*Go slowly: it may have no fan, and other people's services may run on it.*  Time does not
+matter there.  Run the tests, and anything else that takes more than a minute, like this:
+
+#+begin_src shell
+systemd-run --user --scope --nice=19 -p CPUQuota=100% -p MemoryMax=2G \
+    .venv/bin/python -m pytest -n 1
+#+end_src
+
+- =--nice=19= lets every other program go first.  That alone does not keep it cool.
+- =CPUQuota=100%= is the limit against heat: one processor of the four.  If it still
+  gets hot, take 50%.
+- =MemoryMax=2G= stops the tests, not the computer, if memory runs out.
+
+Look at the temperature before you start, and every few minutes.  It is in thousandths of
+a degree Celsius:
+
+#+begin_src shell
+cat /sys/class/thermal/thermal_zone0/temp
+#+end_src
+
+Do not start above 65 degrees.  Stop at 75, and let it cool down.  Never run two heavy
+things at once.
+
+Do not compile =riverctl= or Freenet there without asking the user.  The tests need
+neither, and the labs belong on a PC.
+
 * The labs
 
 They were run on Debian 13 with 2 processors and 8 GB of memory.  They need an ordinary PC
