@@ -42,16 +42,3 @@ Never tried: the `apt` and `flatpak` commands, and Slidge's `create-group`.
   Prosody gives them only to the client with the highest priority (tested).
 - Once, in a private room, a deletion did not reach one of two accounts.
 - Late keys, DM invitations and forged ids were tested only with the fake.
-
-## On this machine only
-
-```
-~/.local/share/riverjabber-dev/slidge-0.6.0/bin/python -m pytest tests/
-~/.local/share/riverjabber-dev/slidge-0.6.0/bin/python lab/lab.py [--private]
-~/.local/share/riverjabber-dev/slidge-0.6.0/bin/python lab/busy.py
-```
-
-Deal the tests over 15 groups, five at once (`xargs -P5`): 6 minutes.
-Not during a lab. One test has the time in its name: leave out its brackets.
-Both `lab.py` kinds can run together, 4 minutes. `busy.py` starts its own Freenet
-node. `lab.py` needs the real one: start it with the command it prints.
