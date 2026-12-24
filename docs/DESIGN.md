@@ -29,8 +29,7 @@ Slidge's database in `slidge/`.
 - **Only official releases of riverctl and Slidge (0.6.0+).**
 - **One person, one machine, loopback only.**
 - **Each XMPP account is a separate River identity**, nicknamed after the account.
-  `riverctl` keeps one identity per room in each data folder, so every account has
-  its own.
+  `riverctl` keeps one identity per room in each data folder.
 - **Using a new invitation for each account is the user's job.** An invitation
   holds the new member's key, so accounts that share one become the same person
   (tested). The gateway does not check.
@@ -39,6 +38,7 @@ Slidge's database in `slidge/`.
 - **Separate identities are not anonymity**: they share one Freenet node.
 - **A separate process, not a Prosody module**, so each restarts alone.
 - **Slidge does the XMPP work.**
+- **Logo: a calm crocodile in a river**, black and white.
 - **Get a room's real key from `riverctl room list`.** River keys are
   case-sensitive, XMPP addresses lowercase.
 
