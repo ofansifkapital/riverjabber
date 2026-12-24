@@ -29,10 +29,10 @@ python3 -m venv .venv
 In Debian, =python3 -m venv= needs the package =python3-venv=.  To run a
 part, name it: =.venv/bin/python -m pytest tests/test_replies.py=.
 
-Three files run at once, which suits a computer with 2 processors.  Run nothing else
+All of them take 7 minutes on a computer with 2 processors: three files run at once.  Run nothing else
 meanwhile, and do not change any file: most tests wait only a few seconds, so on a busy
-or slow computer good code can fail.  Then try =.venv/bin/python -m pytest -n 1=, and
-run each test that still fails alone, before you blame the code.
+or slow computer good code can fail.  Then try =PATIENCE=5 .venv/bin/python -m pytest -n 1=,
+and run each test that still fails alone, before you blame the code.
 
 * On a Raspberry Pi, or another small computer
 
@@ -41,9 +41,10 @@ matter there.  Run the tests, and anything else that takes more than a minute, l
 
 #+begin_src shell
 systemd-run --user --scope --nice=19 -p CPUQuota=100% -p MemoryMax=2G \
-    .venv/bin/python -m pytest -n 1
+    --setenv=PATIENCE=5 .venv/bin/python -m pytest -n 1
 #+end_src
 
+- =PATIENCE=5= lets the tests wait five times longer before they give up.
 - =--nice=19= lets every other program go first.  That alone does not keep it cool.
 - =CPUQuota=100%= is the limit against heat: one processor of the four.  If it still
   gets hot, take 50%.
@@ -90,8 +91,8 @@ They were run on Debian 13 with 2 processors and 8 GB of memory.  They need an o
    .venv/bin/python lab/busy.py
    #+end_src
 
-If a program is missing, the lab names it and stops.  If Freenet is not running, =lab.py=
-prints the command that starts it.  A new node needs a few minutes to find others.
+If a program is missing, the lab names it and stops.  If no Freenet node answers on port
+7509 of this computer, =lab.py= prints the command that starts it.  A new node needs a few minutes to find others.
 
 Each step that works prints =ok=.  The first that does not prints =FAIL=, and the folder
 with the logs.  =--keep= leaves everything running, so that you can look around.

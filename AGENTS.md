@@ -27,8 +27,8 @@ older network now called Hyphanet.
   document.
 - Say how you know a fact: tested, read in the source, or assumed. Never write a
   guess as a fact. If you are less than 95% sure, say so. Cite sources.
-- Before you change code that could lose, hide or double messages, write a test that
-  fails, and ask the user who should fix it.
+- Before you change code that could lose, hide or double messages, also only a
+  part like a quote, write a test that fails, and ask the user who should fix it.
 - Keep it spartan. If a small feature needs real complexity, stop and ask.
 - The user is not a programmer. Explain in plain language, without
   talking down.
