@@ -78,11 +78,11 @@ Slidge's database in `slidge/`.
   one by its author and a newer one by anyone (by time and arrival), and the room's settings are unchanged
   since. Age, bans and limits take the oldest first; the list can be out of date
   (source). Some missed deletions stay unnoticed.
-- **Leaving the July version is a clean break.** Rename its
+- **Leaving the July version is a clean break.** Rename or delete its
   `~/.local/share/riverjabber/`, or the new version opens its database (source).
   Then use a new XMPP account with new River identities: jabber.el keeps the chats
-  of each account apart (source), so the old ones stay as they are. Back up
-  `jabber.db`, try it on a copy first, and keep the old keys.
+  of each account apart (source), so the old ones stay as they are. Keep the old
+  keys if they own a room.
 - **A stream that stops must not lose or repeat messages.** Kill the old
   `riverctl` before starting another, replay by id, and skip a line that keeps
   failing.

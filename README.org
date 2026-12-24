@@ -20,20 +20,29 @@ Profanity only.
 *If you still have riverjabber from July 2026, start afresh.*  Both versions use the
 same folder, and the new one must not open the old database.  Before you install:
 
-1. Stop the old version, and rename its folder.  Do not delete it: your old River
-   keys are in it.
+1. Look for rooms that you own.  Their only owner key may be in the old folder:
+
+   #+begin_src shell
+   ~/.cargo/bin/riverctl --config-dir ~/.local/share/riverjabber identity whoami
+   #+end_src
+
+2. Stop the old version, and rename its folder:
 
    #+begin_src shell
    systemctl --user disable --now riverjabber prosody
    mv ~/.local/share/riverjabber ~/.local/share/riverjabber-july
    #+end_src
 
-2. Back up the chat history of your XMPP client.
-3. Later, make an XMPP account with a new name, and turn the old one off in your
-   client.  Your old chats stay under the old account.  Enter your rooms with new
-   invitations: in River you are then a new person.
+   If every room said =Owner: no=, and you do not want to be the old person in River
+   again, you can delete the folder instead.
 
-Nobody has tried this yet.
+3. If you like, back up the chat history of your XMPP client.  For jabber.el, quit Emacs
+   and copy the folder =jabber= from your Emacs folder.  It holds the chats of all your
+   accounts.
+4. Install the new version as below, with a new riverctl too: July's is too old.  Choose
+   a new name for the XMPP account, and remove the old one from your client.  Your old
+   chats stay under the old account.  Enter your rooms with new invitations: in River
+   you are then a new person.
 
 * Installation
 
@@ -50,7 +59,7 @@ You need:
 
 - This project's folder: download and unpack it, or use =git clone=.
 - An invitation to a River room, for each account.  A member of the room can make one,
-  or take one from the [[https://freenet.org/quickstart/][Freenet quickstart page]].
+  or take one from the [[https://freenet.org/quickstart/][Freenet quickstart page]], with "Copy invite code".
 
 Then follow these steps:
 
@@ -85,10 +94,11 @@ Then follow these steps:
    systemctl --user enable --now prosody riverjabber
    #+end_src
 
-4. Make an XMPP account.  Its name becomes your nickname in River.  If you use
-   River from several places, a name like =alice-emacs= shows which one it is.
-   This asks for a password.  If it also says that it cannot find =lua-unbound=,
-   ignore that: only servers on the internet need it.
+4. Make an XMPP account.  Its name becomes your nickname in River, and you cannot
+   change that from your client, so choose it with care.  If you use River from several
+   places, a name like =alice-emacs= shows which one it is.  This asks for
+   a password.  If it also says that it cannot find =lua-unbound=, ignore that: only
+   servers on the internet need it.
 
    #+begin_src shell
    prosodyctl --config ~/.config/prosody/prosody.cfg.lua adduser alice@localhost
