@@ -4,11 +4,27 @@ from .fake_riverctl import new_person
 from .stand_in import Gateway
 
 
+TESTS_PER_GATEWAY = 10
+
+
 @pytest.fixture(scope="module")
-def shared_gateway(tmp_path_factory):
-    gateway = Gateway(tmp_path_factory.mktemp("gateway"))
-    yield gateway
-    gateway.stop()
+def gateways():
+    """The gateways of one file so far, each with the number of tests that used it."""
+    used = []
+    yield used
+    if used:
+        used[-1][0].stop()
+
+
+@pytest.fixture
+def shared_gateway(gateways, tmp_path_factory):
+    """A gateway for a few tests: it keeps looking at the room of each, which adds up."""
+    if not gateways or gateways[-1][1] == TESTS_PER_GATEWAY:
+        if gateways:
+            gateways[-1][0].stop()
+        gateways.append([Gateway(tmp_path_factory.mktemp("gateway")), 0])
+    gateways[-1][1] += 1
+    return gateways[-1][0]
 
 
 @pytest.fixture

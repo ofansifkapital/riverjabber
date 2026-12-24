@@ -10,7 +10,11 @@ requires-python = ">=3.13"
 dependencies = ["slidge==0.6.0"]
 
 [project.optional-dependencies]
-test = ["pytest"]
+test = ["pytest", "pytest-xdist"]
+
+[tool.pytest.ini_options]
+# A file stays together, because each one starts its own gateway.
+addopts = "-n 3 --dist loadfile"
 
 [tool.setuptools]
 packages = ["riverjabber"]

@@ -44,7 +44,8 @@ def test_a_message_shows_when_it_was_sent_not_when_the_gateway_received_it(room,
     assert room.message("Lunch?")["when"] == datetime.fromisoformat(sent)
 
 
-@pytest.mark.parametrize("time", [ago(days=-400), "+262142-12-31T23:59:59.999999999+00:00"])
+@pytest.mark.parametrize("time", [ago(days=-400), "+262142-12-31T23:59:59.999999999+00:00"],
+                         ids=["next year", "the last year"])
 def test_a_message_from_the_future_shows_when_it_arrived(room, river, time):
     river.write(river.owner, "Greetings from the future", timestamp=time)
     when = room.message("Greetings from the future")["when"]
