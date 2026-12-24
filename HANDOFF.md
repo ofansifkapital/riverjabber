@@ -1,8 +1,8 @@
 # Handoff
 
-Written on commit: c2d5ea9
+Written on commit: 8394d87
 Date: 2026-12-24
-Branch: `claude/july-steps`, ready for the user to merge
+Branch: `claude/backlog-tip`, ready for the user to merge
 
 ## What we are doing
 

@@ -78,6 +78,14 @@ If the gateway asks to see when you are online, click =Mutual=.
 From now on, jabber.el enters the room by itself when you log in.  To open it, press
 =C-x C-j C-m=, then =TAB= to complete the address, and =RET=.
 
+jabber.el shows only the last 30 messages of a chat, even if it has more.  To see 100 in
+one chat, press =C-c C-o n=, type =100=, press =RET=, and then =S=.  This lasts until you
+close the chat.  For all chats, add this to your Emacs settings file:
+
+#+begin_src emacs-lisp
+(setq jabber-backlog-number 100)
+#+end_src
+
 * 4. Write, correct, reply, react, delete
 
 To write, type below the line and press =RET=.  For everything else, first move the
