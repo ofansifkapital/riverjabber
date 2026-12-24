@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a busy private room: nothing lost, doubled or shuffled, and how fast it is.
 
-    SLIDGE_ENVIRONMENT/bin/python lab/busy.py [PEOPLE]
+    .venv/bin/python lab/busy.py [PEOPLE]
 
 Like lab.py, but on its own Freenet node, which talks to nobody. It compares with
 what River has: in a full room, River itself can drop a message that riverctl calls
@@ -14,7 +14,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from lab import GATEWAY, RIVERCTL, Failed, Lab, free_port, is_open, run, step
+from lab import (
+    GATEWAY, RIVERCTL, Failed, Lab, check_programs, free_port, is_open, run, step)
 
 FREENET = RIVERCTL.replace("riverctl", "freenet")
 ROUNDS = 2
@@ -171,6 +172,7 @@ class BusyLab(Lab):
 
 
 def main():
+    check_programs()
     run(BusyLab(int(sys.argv[1]) if len(sys.argv) > 1 else 100))
 
 

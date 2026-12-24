@@ -78,11 +78,6 @@ Slidge's database in `slidge/`.
   one by its author and a newer one by anyone (by time and arrival), and the room's settings are unchanged
   since. Age, bans and limits take the oldest first; the list can be out of date
   (source). Some missed deletions stay unnoticed.
-- **Leaving the July version is a clean break.** Rename or delete its
-  `~/.local/share/riverjabber/`, or the new version opens its database (source).
-  Then use a new XMPP account with new River identities: jabber.el keeps the chats
-  of each account apart (source), so the old ones stay as they are. Keep the old
-  keys if they own a room.
 - **A stream that stops must not lose or repeat messages.** Kill the old
   `riverctl` before starting another, replay by id, and skip a line that keeps
   failing.
@@ -145,14 +140,13 @@ Slidge's database in `slidge/`.
 - **The tests are the feature list.** Each expected behaviour has one, in plain
   words, written first. Until it works it is marked `xfail`.
 - Quick tests run the real gateway with a fake `riverctl` and XMPP
-  server. The lab runs the real chain: a private Prosody, gateway and
-  clients, with throwaway River identities, never the user's accounts or
-  history. Never commit its data.
-- **The lab uses jabber.el, Gajim and Profanity**, because clients differ.
-- **The fake is not evidence.** River's behaviour is checked on the real chain.
+  server. The lab runs the real chain, with throwaway identities. Never commit its
+  data.
+- **The lab uses jabber.el, Gajim and Profanity**: clients differ.
+- **The fake is not evidence.** Check River's behaviour in the lab.
 - **Large tests use a local-only Freenet node**, small ones the real network.
 - **Each client has a guide in `docs/guides/`**, with pictures from a real
-  installation and a private room, whose messages Freenet cannot read.
+  installation and a private room.
 
 ### Rooms
 
@@ -168,9 +162,18 @@ Slidge's database in `slidge/`.
 - **Hide the notice that a room exposes your address**: River does not.
 - **Keep River's "joined the room" messages** beside the client's own notices,
   which are not stored.
-- **Replies use the XMPP standard, XEP-0461**, in both directions, through
-  Slidge and `riverctl message reply`. If River lost the original, send the
+- **Replies use the XMPP standard, XEP-0461**, in both directions. If River lost the original, send the
   quote as text, unless it was deleted. If deleted later, the quote stays.
+
+### Upkeep
+
+- **Another agent must be able to take over**, from the repository alone.
+- **It earns that in steps**: explain the project, run the tests and the lab, and fix
+  a small bug, which a fresh agent reviews. Then it gets guides, small bugs and reports;
+  later, new versions of River and Slidge.
+- **What could lose, hide or double messages** it only investigates. A stronger model
+  fixes it or reviews the fix.
+- **The user decides first on new features and big changes.**
 
 ## Wanted later
 

@@ -1,0 +1,147 @@
+#+title: Testing riverjabber
+
+How to run every check on a new machine, and how to remake the guides' pictures.  All
+commands start in the project's folder.
+
+| Check              | What it runs                                    | Needs             |
+|--------------------+-------------------------------------------------+-------------------|
+| The tests          | The gateway, with a pretend River               | Python            |
+| =lab.py=           | Everything real, with three XMPP clients        | Programs, Freenet |
+| =lab.py --private= | The same, in a private room                     | Programs, Freenet |
+| =busy.py=          | A private room with 100 people, on its own node | Programs          |
+
+*The tests cannot notice that River changed*, because their River is a pretend one,
+=tests/fake_riverctl.py=.  Only the lab can.
+
+The labs use throwaway accounts and rooms.  They never touch your own accounts, chats or
+River identities.
+
+* The tests
+
+They need Python 3.13 or later, and the internet for the first two commands only:
+
+#+begin_src shell
+python3 -m venv .venv
+.venv/bin/pip install -e '.[test]'
+.venv/bin/python -m pytest
+#+end_src
+
+In Debian, =python3 -m venv= needs the package =python3-venv=.  To run a
+part, name it: =.venv/bin/python -m pytest tests/test_replies.py=.
+
+All of them take 7 minutes on a computer with 2 processors: three files run at once.  Run nothing else
+meanwhile, and do not change any file: most tests wait only a few seconds, so on a busy
+or slow computer good code can fail.  Then try =PATIENCE=5 .venv/bin/python -m pytest -n 1=,
+and run each test that still fails alone, before you blame the code.
+
+* On a Raspberry Pi, or another small computer
+
+*Go slowly: it may have no fan, and other people's services may run on it.*  Time does not
+matter there.  Run the tests, and anything else that takes more than a minute, like this:
+
+#+begin_src shell
+systemd-run --user --scope --nice=19 -p CPUQuota=100% -p MemoryMax=2G \
+    --setenv=PATIENCE=5 .venv/bin/python -m pytest -n 1
+#+end_src
+
+- =PATIENCE=5= lets the tests wait five times longer before they give up.
+- =--nice=19= lets every other program go first.  That alone does not keep it cool.
+- =CPUQuota=100%= is the limit against heat: one processor of the four.  If it still
+  gets hot, take 50%.
+- =MemoryMax=2G= stops the tests, not the computer, if memory runs out.
+
+Look at the temperature before you start, and every few minutes.  It is in thousandths of
+a degree Celsius:
+
+#+begin_src shell
+cat /sys/class/thermal/thermal_zone0/temp
+#+end_src
+
+Do not start above 65 degrees.  Stop at 75, and let it cool down.  Never run two heavy
+things at once.
+
+Do not compile =riverctl= or Freenet there without asking the user.  The tests need
+neither, and the labs belong on a PC.
+
+* The labs
+
+They were run on Debian 13 with 2 processors and 8 GB of memory.  They need an ordinary PC
+(x86_64): River does not publish =riverctl= for ARM, such as a Raspberry Pi.
+
+1. Make the Python environment, as for the tests.
+2. Add Debian's backports, as the [[file:../README.org][README]] shows in step 1 of the installation.  Then:
+
+   #+begin_src shell
+   sudo apt install dbus-daemon emacs faketime flatpak procps profanity tmux xvfb
+   sudo apt install -t trixie-backports elpa-jabber prosody
+   sudo systemctl disable --now prosody
+   flatpak remote-add --user --if-not-exists flathub \
+       https://dl.flathub.org/repo/flathub.flatpakrepo
+   flatpak install --user flathub org.gajim.Gajim
+   #+end_src
+
+3. Put =riverctl= and =freenet= into =~/.cargo/bin=.  The README shows how to unpack
+   =riverctl=.  Do the same with =freenet-x86_64-unknown-linux-musl.tar.gz= from
+   [[https://github.com/freenet/freenet-core/releases/latest][Freenet's releases]].
+4. Run the labs, one after the other, and not during the tests:
+
+   #+begin_src shell
+   .venv/bin/python lab/lab.py
+   .venv/bin/python lab/lab.py --private
+   .venv/bin/python lab/busy.py
+   #+end_src
+
+If a program is missing, the lab names it and stops.  If no Freenet node answers on port
+7509 of this computer, =lab.py= prints the command that starts it.  A new node needs a few minutes to find others.
+
+Each step that works prints =ok=.  The first that does not prints =FAIL=, and the folder
+with the logs.  =--keep= leaves everything running, so that you can look around.
+
+* A new version of River or Slidge
+
+1. Read what changed, in the source: the =cli= folder of [[https://github.com/freenet/river][River]], or [[https://codeberg.org/slidge/slidge][Slidge]].  Ask the
+   user for a local copy first.
+2. River: replace =riverctl= in =~/.cargo/bin=.  Slidge: change its version in
+   =pyproject.toml=, and install again.
+3. Run the tests and all three labs.
+4. If =riverctl= now answers differently, first make =tests/fake_riverctl.py= do the
+   same, so that a test fails.  Then change the gateway.
+5. Change the versions in the README.
+
+* The guides' pictures
+
+Take them from a real installation, because the lab uses another address for the gateway.
+Use a machine without your own riverjabber, new accounts, and a private room.
+
+1. Install riverjabber by the README, and follow the guide of the client.
+2. Run the client on a virtual screen, with an empty home folder.  For example:
+
+   #+begin_src shell
+   mkdir -p /tmp/pictures/home
+   Xvfb :77 -screen 0 1000x700x24 -nolisten tcp &
+   env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/tmp/pictures/home DISPLAY=:77 \
+       dbus-run-session -- xterm -fa "DejaVu Sans Mono" -fs 11 -geometry 108x33 \
+       -e profanity &
+   #+end_src
+
+   Instead of =xterm= and what follows, write =emacs --no-splash -g 108x30= for
+   jabber.el.  For Gajim, see =start_gajim= in =lab.py=.
+
+3. Use it with real keys and clicks, and take a picture:
+
+   #+begin_src shell
+   export DISPLAY=:77
+   python3 lab/screen.py move 400 300 type "/help" key RET wait 1
+   import -window root /tmp/pictures/help.png
+   #+end_src
+
+4. Crop it, draw a box where to click, and *cover every invitation*: it holds a key.
+
+   #+begin_src shell
+   convert /tmp/pictures/help.png \
+       -fill none -stroke '#e8590c' -strokewidth 3 -draw 'roundrectangle 275,64 345,88 6,6' \
+       -stroke none -fill gray80 -draw 'rectangle 8,374 982,463' \
+       -crop 1000x605+0+0 +repage -colors 128 -strip PNG8:docs/guides/images/NAME.png
+   #+end_src
+
+This also needs the Debian packages =imagemagick=, =libxtst6= and =xterm=.

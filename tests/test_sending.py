@@ -1,6 +1,6 @@
 import pytest
 
-from .stand_in import known_bug, wait_for
+from .stand_in import wait_for
 
 
 def test_your_message_reaches_river_once_as_typed(room):

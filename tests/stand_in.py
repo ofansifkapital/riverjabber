@@ -47,9 +47,12 @@ known_bug = pytest.mark.xfail(strict=True, raises=AssertionError, reason="known 
 not_built = pytest.mark.xfail(strict=True, raises=AssertionError, reason="not built yet")
 
 
+PATIENCE = float(os.environ.get("PATIENCE", 1))  # more for a slow computer
+
+
 def wait_for(check, seconds=3):
     """Return the first true answer, or the last answer when time is up."""
-    end = time.monotonic() + seconds
+    end = time.monotonic() + seconds * PATIENCE
     while not (answer := check()) and time.monotonic() < end:
         time.sleep(0.02)
     return answer

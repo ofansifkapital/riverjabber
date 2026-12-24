@@ -11,7 +11,8 @@ older network now called Hyphanet.
 2. HANDOFF.md names the commit it was written on. Run
    `git log --oneline <that commit>..HEAD`. Anything beyond the handoff commit
    itself means the handoff may be out of date.
-3. Run the tests.
+3. Run the tests, as [lab/README.org](lab/README.org) shows. On a Raspberry Pi, read
+   its section there first.
 4. Tell the user where things stand and what you suggest doing next. Then wait.
 
 ## During a session
@@ -26,6 +27,8 @@ older network now called Hyphanet.
   document.
 - Say how you know a fact: tested, read in the source, or assumed. Never write a
   guess as a fact. If you are less than 95% sure, say so. Cite sources.
+- Before you change code that could lose, hide or double messages, also only a
+  part like a quote, write a test that fails, and ask the user who should fix it.
 - Keep it spartan. If a small feature needs real complexity, stop and ask.
 - The user is not a programmer. Explain in plain language, without
   talking down.
