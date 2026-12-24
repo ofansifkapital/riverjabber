@@ -35,6 +35,7 @@ This is needed once for each account.
 1. Type =/msg riverjabber.localhost register=.  A new window opens, for the chat with
    the gateway.
 2. Answer =no= to each of the nine questions, until you see "Success, welcome!"
+   The [[file:../../README.org][README]] says what they are about, under "The questions when you register".
 3. Type =/sub allow=, so that the gateway sees when you are online.
 
 * 3. Accept an invitation and enter the room

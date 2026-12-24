@@ -30,7 +30,15 @@ Put this in your Emacs settings file.  If you have none yet, make the file =~/.e
 #+end_src
 
 If you have other accounts already, add this one to your list instead of replacing it.
-Then restart Emacs, press =C-x C-j C-c= and type your password.
+Do not leave out the last line: without it, Emacs opens the links to rooms as web pages.
+Then restart Emacs, press =C-x C-j C-c= and type your password.  Whenever jabber.el asks
+which account to use, choose the new one.
+
+If you keep your passwords in =~/.authinfo.gpg=, add this line there:
+
+#+begin_example
+machine localhost login alice-emacs port xmpp password YOUR-PASSWORD
+#+end_example
 
 * 2. Register
 
@@ -50,6 +58,7 @@ This is needed once for each account.
    direct messages.
 3. Type =register= and press =RET=.
 4. Answer =no= to each of the nine questions, until you see "Success, welcome!"
+   The [[file:../../README.org][README]] says what they are about, under "The questions when you register".
 
 If the gateway asks to see when you are online, click =Mutual=.
 
@@ -59,6 +68,9 @@ If the gateway asks to see when you are online, click =Mutual=.
 2. After some seconds, the answer has a link that starts with =xmpp:=.  Click it.
 
    [[file:images/jabber-el-link.png]]
+
+   You can also press =C-x C-j C-m= and type the address from the link, without =xmpp:=
+   and =?join=.
 
 3. Press =RET= to accept the nickname.  In River, your name is always that of your
    account.
