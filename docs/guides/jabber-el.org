@@ -31,7 +31,8 @@ Put this in your Emacs settings file.  If you have none yet, make the file =~/.e
 
 If you have other accounts already, add this one to your list instead of replacing it.
 Do not leave out the last line: without it, Emacs opens the links to rooms as web pages.
-Then restart Emacs, press =C-x C-j C-c= and type your password.
+Then restart Emacs, press =C-x C-j C-c= and type your password.  Whenever jabber.el asks
+which account to use, choose the new one.
 
 If you keep your passwords in =~/.authinfo.gpg=, add this line there:
 
@@ -44,8 +45,7 @@ machine localhost login alice-emacs port xmpp password YOUR-PASSWORD
 This is needed once for each account.
 
 1. Press =C-x C-j C-j=, type =riverjabber.localhost= and press =RET=.  The chat with
-   the gateway opens.  If you have several accounts and jabber.el asks which one to use,
-   choose the new one.
+   the gateway opens.
 2. *Turn off encryption in this chat:* press =C-c C-e=, then =p=.  At the top,
    =[OMEMO]= changes to =[plaintext]=.  jabber.el remembers this.
 

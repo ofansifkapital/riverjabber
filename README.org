@@ -26,6 +26,8 @@ same folder, and the new one must not open the old database.  Before you install
    ~/.cargo/bin/riverctl --config-dir ~/.local/share/riverjabber identity whoami
    #+end_src
 
+   If it does not know =whoami=, install the new riverctl first, as below.
+
 2. Stop the old version, and rename its folder:
 
    #+begin_src shell
@@ -34,15 +36,24 @@ same folder, and the new one must not open the old database.  Before you install
    #+end_src
 
    If every room said =Owner: no=, and you do not want to be the old person in River
-   again, you can delete the folder instead.
+   again, you can delete the folder instead.  If you own a room, keep the folder.  With
+   the new riverctl, you can invite your new account from it:
+
+   #+begin_src shell
+   ~/.cargo/bin/riverctl --config-dir ~/.local/share/riverjabber-july invite create ROOM
+   #+end_src
+
+   ROOM is what =whoami= shows after =Room:=.
 
 3. If you like, back up the chat history of your XMPP client.  For jabber.el, quit Emacs
    and copy the folder =jabber= from your Emacs folder.  It holds the chats of all your
    accounts.
 4. Install the new version as below, with a new riverctl too: July's is too old.  Choose
-   a new name for the XMPP account, and remove the old one from your client.  Your old
-   chats stay under the old account.  Enter your rooms with new invitations: in River
-   you are then a new person.
+   a new name for the XMPP account.  Enter your rooms with new invitations: in River you
+   are then a new person.
+5. Turn the old account off in your client, where your old chats stay under it.  *In
+   Gajim, do not remove the account: that deletes its chats.*  jabber.el shows them only
+   while the old account is logged in, so keep its password.
 
 * Installation
 
@@ -50,7 +61,8 @@ You need:
 
 - Debian 13, and a running [[https://freenet.org/][Freenet]] node.
 - [[https://github.com/freenet/river/releases/latest][riverctl]] 0.2.36 or later.  Download the file whose name ends in
-  =x86_64-unknown-linux-gnu.tar.gz=, and unpack it to where riverjabber looks for it:
+  =x86_64-unknown-linux-gnu.tar.gz=, delete older ones from =~/Downloads=, and unpack it
+  to where riverjabber looks for it:
 
   #+begin_src shell
   mkdir -p ~/.cargo/bin
