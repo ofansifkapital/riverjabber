@@ -1,6 +1,6 @@
 # Handoff
 
-Written on commit: c88427b
+Written on commit: 711d0b4
 Date: 2026-12-24
 Branch: `claude/lab-gaps`, ready for the user to merge
 
@@ -16,13 +16,17 @@ What feels wrong in daily use?
 ## Next steps, in order, one session each
 
 1. Fix what the user reports from daily use.
-2. For agents on a new machine: explain the Python environment, list the lab's
-   programs, and script the guides' pictures (the scripts are lost).
+2. Trial for an agent that takes over ("Upkeep" in DESIGN.md): explain the project
+   to the user, run the tests, and fix one small bug. Suggested, but ask the user
+   first: editing a reply that went out as text removes its quote. Start with a test
+   that fails. The user runs the lab if the agent cannot, and a fresh agent reviews.
 3. Choose with the user from "Wanted later" in DESIGN.md.
 
 Never tried: the `apt` and `flatpak` commands, and Slidge's `create-group`.
 
 ## Small things seen
+
+"Tested" means that someone tried it here. Most have no automatic test.
 
 - Correcting a message to only blanks deletes it, then sends a blank correction
   (tested).
