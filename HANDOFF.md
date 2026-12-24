@@ -1,24 +1,24 @@
 # Handoff
 
-Written on commit: 58beea3
-Date: 2026-12-23
-Branch: `claude/guides`, ready for the user to merge
+Written on commit: c2d5ea9
+Date: 2026-12-24
+Branch: `claude/july-steps`, ready for the user to merge
 
 ## What we are doing
 
-The features work, and each client has a guide. Real use comes next. Never skip tests
-or reviews.
+The user installed riverjabber for real on 2026-12-24, and now starts using it with
+jabber.el. Never skip tests or reviews.
 
 ## Questions for the user
 
-None.
+What feels wrong in daily use?
 
 ## Next steps, in order, one session each
 
-1. Try the README's steps for July users on copies.
-2. The user installs riverjabber on another qube, by the README and a guide. The July
-   version is there. The user owns no rooms with that identity. Never tried: the `apt`
-   and `flatpak` commands.
+1. Fix what the user reports from daily use.
+2. Choose with the user what comes next from "Wanted later" in DESIGN.md.
+
+Never tried: the `apt` and `flatpak` commands, and inviting with an owner key from July.
 
 Keep README.org and the guides current.
 
@@ -32,6 +32,7 @@ Keep README.org and the guides current.
 - Two reactions within a second: jabber.el can drop the first (source).
 - Reactions vanish while only their own key is missing (source).
 - Slidge's `create-group` is untried.
+- jabber.el asks for the nickname again when you click the link of a room you are in.
 - Registering twice stops the gateway, a Slidge bug (tested).
 - One key in two rooms: the name flips at every look (tested).
 - "Member: joined the room" stays if the name was unreadable then (tested).
