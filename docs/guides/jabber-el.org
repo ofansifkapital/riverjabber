@@ -37,7 +37,8 @@ Then restart Emacs, press =C-x C-j C-c= and type your password.
 This is needed once for each account.
 
 1. Press =C-x C-j C-j=, type =riverjabber.localhost= and press =RET=.  The chat with
-   the gateway opens.
+   the gateway opens.  If you have several accounts and jabber.el asks which one to use,
+   choose the new one.
 2. *Turn off encryption in this chat:* press =C-c C-e=, then =p=.  At the top,
    =[OMEMO]= changes to =[plaintext]=.  jabber.el remembers this.
 
@@ -50,6 +51,7 @@ This is needed once for each account.
    direct messages.
 3. Type =register= and press =RET=.
 4. Answer =no= to each of the nine questions, until you see "Success, welcome!"
+   The [[file:../../README.org][README]] says what they are about, under "The questions when you register".
 
 If the gateway asks to see when you are online, click =Mutual=.
 

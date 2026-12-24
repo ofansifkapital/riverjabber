@@ -120,6 +120,20 @@ gateway waits for it.
 
 * Usage notes
 
+** The questions when you register
+
+The gateway asks nine questions.  Answer =no= to each, even where it says "Default:
+true".  They are general settings of Slidge, the library behind riverjabber:
+
+| Question about                | Why =no=                                   |
+|-------------------------------+--------------------------------------------|
+| Your presence and your avatar | You cannot send either to River            |
+| Bookmarks, auto-join (three)  | You enter a room by its link               |
+| Mentions                      | riverjabber cannot send them to River yet  |
+| When someone was last seen    | River does not tell                        |
+| Contacts in your roster       | riverjabber never adds River members to it |
+| Fallback messages             | One more line of text for each reaction    |
+
 ** Use each River identity in one place
 
 - Do not use the same River identity in riverjabber and in the River web app.

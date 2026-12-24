@@ -37,6 +37,7 @@ This is needed once for each account.
 1. Click *Start Chat*, type =riverjabber.localhost= and press Enter.
 2. Write =register=.
 3. Answer =no= to each of the nine questions, until you see "Success, welcome!"
+   The [[file:../../README.org][README]] says what they are about, under "The questions when you register".
 
 The bell at the top left then shows a contact request from riverjabber.  Click
 *Accept*.
