@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check riverjabber on the real chain: join a room, send, and receive.
 
-    SLIDGE_ENVIRONMENT/bin/python lab/lab.py [--private] [--keep]
+    .venv/bin/python lab/lab.py [--private] [--keep]
 
 Freenet must be running. Everything else is private to one run: a Prosody, a
 jabber.el, a Gajim (from Flathub) on a virtual screen, a Profanity in tmux, a
@@ -36,6 +36,12 @@ systemd-run --user --unit=freenet-dev -p MemoryHigh=2500M -p MemoryMax=3G \\
     ~/.cargo/bin/freenet network --telemetry-enabled=false \\
     --disable-auto-update --max-hosting-disk 2147483648"""
 
+PACKAGES = {  # program: its Debian package
+    "prosody": "prosody", "emacsclient": "emacs", "profanity": "profanity",
+    "tmux": "tmux", "Xvfb": "xvfb", "faketime": "faketime", "flatpak": "flatpak",
+    "dbus-run-session": "dbus-daemon", "pkill": "procps",
+}
+
 PROSODY = """\
 data_path = "{home}/prosody"
 log = {{ info = "*console" }}
@@ -68,6 +74,22 @@ def free_port():
 def is_open(port):
     with socket.socket() as s:
         return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def check_programs():
+    """Stop, and name everything that is not installed."""
+    missing = [f"Debian package {package}" for program, package in PACKAGES.items()
+               if not shutil.which(program)]
+    if not list(Path("/usr/share/emacs/site-lisp").glob("elpa*/jabber*")):
+        missing.append("Debian package elpa-jabber")
+    if not (FLATPAKS / "app/org.gajim.Gajim").exists():
+        missing.append("Gajim: flatpak install --user flathub org.gajim.Gajim")
+    missing += [str(file) for file in (Path(RIVERCTL), Path(RIVERCTL).with_name("freenet"))
+                if not file.exists()]
+    if not SLIDGE.exists():
+        missing.append(f"Slidge next to {sys.executable}: use the project's .venv")
+    if missing:
+        sys.exit("\n  ".join(["Missing, see lab/README.org:", *missing]))
 
 
 def step(text):
@@ -900,6 +922,7 @@ def main():
     parser.add_argument("--private", action="store_true", help="use a private room")
     options = parser.parse_args()
 
+    check_programs()
     if not is_open(7509):
         sys.exit(START_FREENET)
     run(Lab(options.private), options.keep)
@@ -907,9 +930,6 @@ def main():
 
 def run(lab, keep=False):
     """Set up a lab, do its checks and clean up."""
-    if not SLIDGE.exists():
-        sys.exit(f"No Slidge next to {sys.executable}. Use a Slidge environment's Python.")
-
     # Closing the terminal sends SIGHUP.
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, lambda *_: sys.exit(1))
