@@ -79,6 +79,9 @@ Then follow these steps:
    with version 13.0.8.  Turn off the copy that Debian starts, because riverjabber
    uses a private one.  In Qubes OS, do this step in the template.
 
+   *If this computer already runs Prosody as somebody's live server, stop here*, and use
+   another computer: these commands would turn that server off, and both use the same port.
+
    #+begin_src shell
    echo "deb https://deb.debian.org/debian trixie-backports main" |
        sudo tee -a /etc/apt/sources.list.d/backports.list

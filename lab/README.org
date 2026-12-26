@@ -32,23 +32,30 @@ part, name it: =.venv/bin/python -m pytest tests/test_replies.py=.
 All of them take 7 minutes on a computer with 2 processors: three files run at once.  Run nothing else
 meanwhile, and do not change any file: most tests wait only a few seconds, so on a busy
 or slow computer good code can fail.  Then try =PATIENCE=5 .venv/bin/python -m pytest -n 1=,
-and run each test that still fails alone, before you blame the code.
+and look at each test that still fails, before you blame the code:
+
+1. Run that test alone, three times, and then its whole file.
+2. If it fails again, the code is probably wrong.  If not, the test is probably too quick:
+   it checks something before the gateway has finished.  Read both, to be sure.
+3. Tell the user in either case.  Never call it a pass, and never remove the check.
 
 * On a Raspberry Pi, or another small computer
 
-*Go slowly: it may have no fan, and other people's services may run on it.*  Time does not
-matter there.  Run the tests, and anything else that takes more than a minute, like this:
+*Go slowly: it may have no fan, and other people's services may run on it.*  All tests
+take about an hour there (44 minutes on a Raspberry Pi 4), and that is fine.  If no new dot
+appears for 10 minutes, something hangs: stop, and tell the user.  Run the tests, and
+anything else that takes more than a minute, like this:
 
 #+begin_src shell
 systemd-run --user --scope --nice=19 -p CPUQuota=100% -p MemoryMax=2G \
-    --setenv=PATIENCE=5 .venv/bin/python -m pytest -n 1
+    -p MemorySwapMax=0 --setenv=PATIENCE=5 .venv/bin/python -m pytest -n 1
 #+end_src
 
 - =PATIENCE=5= lets the tests wait five times longer before they give up.
 - =--nice=19= lets every other program go first.  That alone does not keep it cool.
-- =CPUQuota=100%= is the limit against heat: one processor of the four.  If it still
-  gets hot, take 50%.
-- =MemoryMax=2G= stops the tests, not the computer, if memory runs out.
+- =CPUQuota=100%= is the limit against heat: one processor, however many there are.
+- =MemoryMax=2G= and =MemorySwapMax=0= stop the tests, not the computer, if they need too
+  much memory.  Without the second, they would go on in the swap file.
 
 Look at the temperature before you start, and every few minutes.  It is in thousandths of
 a degree Celsius:
@@ -57,8 +64,10 @@ a degree Celsius:
 cat /sys/class/thermal/thermal_zone0/temp
 #+end_src
 
-Do not start above 65 degrees.  Stop at 75, and let it cool down.  Never run two heavy
-things at once.
+- Do not start above 65 degrees.
+- Stop at 75.  Wait until it is below 65, and start all the tests again with
+  =CPUQuota=50%=.  They then take longer.
+- Never run two heavy things at once.
 
 Do not compile =riverctl= or Freenet there without asking the user.  The tests need
 neither, and the labs belong on a PC.
@@ -73,11 +82,20 @@ They were run on Debian 13 with 2 processors and 8 GB of memory.  They need an o
 
    #+begin_src shell
    sudo apt install dbus-daemon emacs faketime flatpak procps profanity tmux xvfb
-   sudo apt install -t trixie-backports elpa-jabber prosody
-   sudo systemctl disable --now prosody
+   sudo apt install -t trixie-backports elpa-jabber
    flatpak remote-add --user --if-not-exists flathub \
        https://dl.flathub.org/repo/flathub.flatpakrepo
    flatpak install --user flathub org.gajim.Gajim
+   #+end_src
+
+   The labs also need the program Prosody.  They start their own copy, on other ports, so
+   one that already runs can stay on.  *If =prosody= is already installed, do nothing: it
+   may be somebody's live server*, and the next commands would update it and turn it off.
+   Only if it is missing:
+
+   #+begin_src shell
+   sudo apt install -t trixie-backports prosody
+   sudo systemctl disable --now prosody
    #+end_src
 
 3. Put =riverctl= and =freenet= into =~/.cargo/bin=.  The README shows how to unpack

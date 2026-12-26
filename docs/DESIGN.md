@@ -168,11 +168,11 @@ Slidge's database in `slidge/`.
 ### Upkeep
 
 - **Another agent must be able to take over**, from the repository alone.
-- **It earns that in steps**: explain the project, run the tests and the lab, and fix
-  a small bug, which a fresh agent reviews. Then it gets guides, small bugs and reports;
+- **Hermes Agent takes over upkeep and bug fixes**, beginning with one small repair;
   later, new versions of River and Slidge.
-- **What could lose, hide or double messages** it only investigates. A stronger model
-  fixes it or reviews the fix.
+- **Claude reviews its branches before the user merges them.**
+- **What could lose, hide or double messages** it only investigates, until the user
+  says who fixes it.
 - **The user decides first on new features and big changes.**
 
 ## Wanted later

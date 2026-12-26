@@ -1,13 +1,13 @@
 # Handoff
 
-Written on commit: 711d0b4
-Date: 2026-12-24
-Branch: `claude/lab-gaps`, ready for the user to merge
+Written on commit: eb99990
+Date: 2026-12-26
+Branch: `claude/pi-instructions`, for the user to merge before Hermes starts
 
 ## What we are doing
 
-The user has used riverjabber daily with jabber.el since 2026-12-24, and works on
-another project until January. Never skip tests or reviews.
+Hermes Agent takes over ("Upkeep" in DESIGN.md). It has explained the project and run
+all tests. The user uses riverjabber daily, with jabber.el. Never skip tests or reviews.
 
 ## Questions for the user
 
@@ -15,12 +15,14 @@ What feels wrong in daily use?
 
 ## Next steps, in order, one session each
 
-1. Fix what the user reports from daily use.
-2. Trial for an agent that takes over ("Upkeep" in DESIGN.md): explain the project
-   to the user, run the tests, and fix one small bug. Suggested, but ask the user
-   first: editing a reply that went out as text removes its quote. Start with a test
-   that fails. The user runs the lab if the agent cannot, and a fresh agent reviews.
-3. Choose with the user from "Wanted later" in DESIGN.md.
+1. Hermes repairs a test that is too quick:
+   `test_a_deletion_also_names_the_edits` in `tests/test_deleting.py`. It waits for the
+   first of two deletions, then checks for both. The gateway is right (tested): change
+   only the test. In a copy outside the repository, show that it now passes when the
+   second deletion comes half a second late, and still fails if it never comes.
+2. Claude reviews that branch, and the user merges it.
+3. Hermes fixes what the user reports from daily use.
+4. Choose with the user from "Wanted later" in DESIGN.md.
 
 Never tried: the `apt` and `flatpak` commands, and Slidge's `create-group`.
 
