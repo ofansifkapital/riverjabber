@@ -26,7 +26,7 @@ def test_a_deletion_also_names_the_edits(room, river):
     room.message("ooops")
     river.do("delete", message_id=number, author=river.owner["key"])
     assert wait_for(lambda: room.texts() == [])
-    assert set(room.deletions_seen) == {number, *room.edits_seen}
+    assert wait_for(lambda: set(room.update().deletions_seen) == {number, *room.edits_seen})
 
 
 def test_you_can_delete_all_versions_of_your_message_as_gajim_does(room):
