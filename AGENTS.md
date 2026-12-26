@@ -1,8 +1,8 @@
 # Rules for AI agents
 
 riverjabber bridges Freenet River chat rooms to XMPP, using Slidge and
-`riverctl`. "Freenet" always means Freenet 2.0 (once called Locutus), not the
-older network now called Hyphanet.
+`riverctl`. "Freenet" always means Freenet 2.0 (once called Locutus), not
+Hyphanet.
 
 ## Start of a session
 
@@ -17,18 +17,18 @@ older network now called Hyphanet.
 
 ## During a session
 
-- Work on one task. Suggest a new session when it is done, and well before the
-  session reaches 500,000 tokens.
+- Work on one task. Suggest a new session when it is done, and well before
+  500,000 tokens.
 - Check that what exists still works, then write the test, then the code.
 - When a step in HANDOFF.md is finished, have a fresh agent review it. Give it the
   code and the goal, not your opinion.
 - **When the user decides something, write it into DESIGN.md before you reply.**
 - Tests say what works. If a document disagrees with a passing test, fix the
   document.
-- Say how you know a fact: tested, read in the source, or assumed. Never write a
-  guess as a fact. If you are less than 95% sure, say so. Cite sources.
-- Before you change code that could lose, hide or double messages, also only a
-  part like a quote, write a test that fails, and ask the user who should fix it.
+- Say how you know a fact: tested, read in the source, or assumed. If you are
+  less than 95% sure, say so. Cite sources.
+- Before you change code that could lose, hide or double messages, even a
+  quote, write a test that fails and ask the user who should fix it.
 - Keep it spartan. If a small feature needs real complexity, stop and ask.
 - The user is not a programmer. Explain in plain language, without
   talking down.
@@ -53,12 +53,13 @@ raise the limit without asking. Create no other planning or status files.
 
 ## Git
 
-- Never `push` unless asked. If `git remote -v` shows a folder on this computer
-  (`/...`), `fetch` first in each session, and branch from `origin/master`.
-  Otherwise never contact the remote: it opens a dialog on the user's screen, and
-  the user updates the clone.
-- Never commit to `master` or merge into it. The user does that, with a merge
-  commit. Local branches are yours.
+- If `git remote -v` shows a folder on this computer (`/...`), `fetch` first in
+  each session, branch from `origin/master`, and push your branch whenever you
+  commit. Nothing can pop up on screen, and the user reads branches in the bare
+  repository. Otherwise never contact the remote: it opens a dialog on the
+  user's screen, and the user updates the clone.
+- Never commit to `master`, merge into it or push it. The user does that, with a
+  merge commit. Local branches are yours.
 - Branch: `<agent>/<topic>`, for example `claude/slidge-port`.
 - One logical change per commit, with the tests passing.
 - Conventional Commits: `type(scope): summary`. In the body, wrapped at about 76
@@ -75,7 +76,7 @@ raise the limit without asking. Create no other planning or status files.
 ## Code
 
 - Python packages use underscores; other files may use hyphens.
-- Comments are short and say only what the code cannot. They never refer to
+- Comments are short, say only what the code cannot, and never refer to
   documents or decision numbers.
 - Shell scripts are POSIX and write variables as `${name}`.
 - Automated tests need no network, River node or XMPP server.
