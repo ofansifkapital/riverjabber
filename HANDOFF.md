@@ -1,13 +1,14 @@
 # Handoff
 
-Written on commit: eb99990
+Written on commit: 7a44882
 Date: 2026-12-26
-Branch: `claude/pi-instructions`, for the user to merge before Hermes starts
+Branch: `claude/handoff-after-trial`, for the user to merge after
+`hermes/quick-deletion-test`, which Claude reviewed and found good
 
 ## What we are doing
 
-Hermes Agent takes over ("Upkeep" in DESIGN.md). It has explained the project and run
-all tests. The user uses riverjabber daily, with jabber.el. Never skip tests or reviews.
+Hermes Agent now does the upkeep ("Upkeep" in DESIGN.md). Nothing is unfinished. The
+user uses riverjabber daily, with jabber.el. Never skip tests or reviews.
 
 ## Questions for the user
 
@@ -15,14 +16,10 @@ What feels wrong in daily use?
 
 ## Next steps, in order, one session each
 
-1. Hermes repairs a test that is too quick:
-   `test_a_deletion_also_names_the_edits` in `tests/test_deleting.py`. It waits for the
-   first of two deletions, then checks for both. The gateway is right (tested): change
-   only the test. In a copy outside the repository, show that it now passes when the
-   second deletion comes half a second late, and still fails if it never comes.
-2. Claude reviews that branch, and the user merges it.
-3. Hermes fixes what the user reports from daily use.
-4. Choose with the user from "Wanted later" in DESIGN.md.
+1. Hermes fixes what the user reports from daily use, on its own branch. Claude reviews
+   it, and the user merges it. The user runs the lab on a PC if the change needs it.
+2. If there is nothing to report, choose with the user from "Small things seen" below,
+   or from "Wanted later" in DESIGN.md.
 
 Never tried: the `apt` and `flatpak` commands, and Slidge's `create-group`.
 
