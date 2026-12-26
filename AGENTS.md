@@ -9,8 +9,8 @@ older network now called Hyphanet.
 1. Read this file, then [HANDOFF.md](HANDOFF.md), then
    [docs/DESIGN.md](docs/DESIGN.md).
 2. HANDOFF.md names the commit it was written on. Run
-   `git log --oneline <that commit>..HEAD`. Anything beyond the handoff commit
-   itself means the handoff may be out of date.
+   `git log --oneline <that commit>..HEAD`. Anything but the handoff commit
+   and merges means the handoff may be out of date.
 3. Run the tests, as [lab/README.org](lab/README.org) shows. On a Raspberry Pi, read
    its section there first.
 4. Tell the user where things stand and what you suggest doing next. Then wait.
@@ -37,7 +37,7 @@ older network now called Hyphanet.
 
 ## End of a session
 
-Rewrite HANDOFF.md from scratch, do not append to it, and commit it last.
+Rewrite HANDOFF.md from scratch, and commit it last.
 
 ## Documents
 
@@ -48,16 +48,17 @@ Rewrite HANDOFF.md from scratch, do not append to it, and commit it last.
 | `docs/DESIGN.md` | Goals, and decisions with a short reason | Plans, progress |
 | Commit messages | The long reasoning behind one change | |
 
-`tests/test_docs.py` limits their length. If one is too long, cut it; do not
-raise the limit without asking. Create no other planning, status or diary files.
+`tests/test_docs.py` limits their length. Cut one that is too long; do not
+raise the limit without asking. Create no other planning or status files.
 
 ## Git
 
-- Work only in the local clone. Never contact the remote: no `fetch`, `pull`,
-  `push` or `ls-remote`. It opens a permission dialog on the user's screen. If you
-  need something from the remote, ask.
+- Never `push` unless asked. If `git remote -v` shows a folder on this computer
+  (`/...`), `fetch` first in each session, and branch from `origin/master`.
+  Otherwise never contact the remote: it opens a dialog on the user's screen, and
+  the user updates the clone.
 - Never commit to `master` or merge into it. The user does that, with a merge
-  commit. Local branches are yours to create and change freely.
+  commit. Local branches are yours.
 - Branch: `<agent>/<topic>`, for example `claude/slidge-port`.
 - One logical change per commit, with the tests passing.
 - Conventional Commits: `type(scope): summary`. In the body, wrapped at about 76
